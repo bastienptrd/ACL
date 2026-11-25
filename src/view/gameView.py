@@ -139,6 +139,9 @@ class GameView:
         self.__tailleRenduCase = (largeurCase, hauteurCase)
 
 
+    def recupererTailleEcran(self) -> tuple[int, int]:
+        return self.__screen.get_size()
+
     def remiseEchelle(self) -> None:
         """
         Redimensionne les images du labyrinthe selon
