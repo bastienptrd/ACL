@@ -45,10 +45,7 @@ class GameView:
         # Chargement des textures du labyrinthe
         surf1 = pygame.image.load(config.floor_path).convert_alpha()
         surf2 = pygame.image.load(config.brown_wall_path).convert_alpha()
-        self.__textureMurMarron = surf2
-        self.__textureMurGrise = pygame.image.load(
-            config.grey_wall_path
-        ).convert_alpha()
+        self.__textureMurGriseOriginale = pygame.image.load(config.grey_wall_path).convert_alpha()
         # Surfaces temporaires pour les autres cases
         surf3 = pygame.Surface((100, 100))
         surf3.fill((255, 255, 0))
@@ -61,23 +58,15 @@ class GameView:
 
         self.__imagesCaseLabyrinthe = {config.caseVide: surf1,
                                        config.caseMur: surf2,
-                                       config.caseDebut: surf3,
-                                       config.caseFin: surf3,
+                                       config.caseDebut: surf1,
+                                       config.caseFin: surf1,
                                        config.caseObstacle: surf4,
-                                       config.caseApparitionEnnemi: surf5}
+                                       config.caseApparitionEnnemi: surf1}
 
         # Conservation des images originales
         self.__imagesCaseLabyrintheOriginales = self.__imagesCaseLabyrinthe.copy()
 
         self.remiseEchelle()
-
-        # Préparation des textures de murs à la taille des cases
-
-        self.__textureMurMarron = self.__imagesCaseLabyrinthe[config.caseMur]
-        self.__textureMurGrise = pygame.transform.scale(
-        self.__textureMurGrise,
-        self.__tailleRenduCase
-    )
 
 
         self.__barreOriginale = pygame.image.load(config.barre_vie_images).convert()
@@ -161,6 +150,10 @@ class GameView:
 
             self.__imagesCaseLabyrinthe[key] = nouvelleImage
 
+        # Textures des murs à la même taille que les cases
+        self.__textureMurMarron = self.__imagesCaseLabyrinthe[config.caseMur]
+        self.__textureMurGrise = pygame.transform.scale(self.__textureMurGriseOriginale, self.__tailleRenduCase)
+
     def changePosition(self, position: pygame.Vector2) -> None:
         """
         :param position: Nouvelle position de la caméra
@@ -240,8 +233,11 @@ class GameView:
 
         for i in range(len(self.__grille)):
             for j in range(len(self.__grille[0])):
-                self.__screen.blit(self.__imagesCaseLabyrinthe[self.__grille[i][j]],
-                                   self.convertirCoordNumVersEcran(pygame.Vector2(i, j)))
+                if self.__grille[i][j] == config.caseMur:
+                    image = self.choisirTextureMur(i, j)
+                else:
+                    image = self.__imagesCaseLabyrinthe[self.__grille[i][j]]
+                self.__screen.blit(image, self.convertirCoordNumVersEcran(pygame.Vector2(i, j)))
 
     # region Entite
     def dessinerEntiter(self, entite: Entite) -> None:

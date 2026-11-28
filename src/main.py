@@ -40,7 +40,6 @@ running = True
 while running:
     dt = clock.tick(config.imageParSeconde) / 1000.0  # Temps écoulé depuis la dernière frame en secondes
 
-    ancienneFenetre = etat
 
    
     # Gestion des événements
@@ -60,9 +59,9 @@ while running:
             etat = gameController.gererEvenement(event)
         else:
             etat = menuController.gererEvenement(event, etat)
-
-    if ancienneFenetre != etat and etat == "jeu":
-        gameController.initialiserVariable(menuController.recupererDifficulte())
+            # On crée la partie tout de suite : les événements suivants de cette image vont au jeu
+            if etat == "jeu":
+                gameController.initialiserVariable(menuController.recupererDifficulte())
 
     # Gestion Update
     if etat == "jeu":

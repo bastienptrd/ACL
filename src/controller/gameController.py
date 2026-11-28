@@ -140,8 +140,8 @@ class GameController:
             self.__vue.updateTailleFenetre()
         elif event.type == pygame.MOUSEMOTION:
             vecteur = pygame.Vector2(pygame.mouse.get_pos()) - pygame.Vector2(self.__vue.recupererTailleEcran()) / 2
-            taille = math.sqrt(vecteur * vecteur)
-            self.__player.directionVue = vecteur / taille
+            if vecteur.length() > 0:  # souris au centre : on garde la direction actuelle
+                self.__player.directionVue = vecteur.normalize()
 
         elif event.type == config.EVENT_DEGATS:
             if self.__player.estMort():
