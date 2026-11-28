@@ -97,6 +97,9 @@ class MenuView:
         self.__boutonGameplay = Bouton("Gameplay", (0.5, 0.80), (260, 70), 48,
                                        config.bouton_gameplay_path, sonClic)
 
+        # Bouton de retour dans les sous-menus
+        self.__boutonRetour = Bouton(None, (0.88, 0.92), (300, 80), 36, config.bouton_retour_path, sonClic)
+
         #Boutons pour le menu de fin
 
         self.__boutonRejouer = Bouton("Menu", (0.5, 0.5), (260, 70), 48,
@@ -245,6 +248,7 @@ class MenuView:
         self.__boutonAudio.dessiner(self.__screen)
         self.__boutonCommande.dessiner(self.__screen)
         #self.__boutonGameplay.dessiner(self.__screen)
+        self.__boutonRetour.dessiner(self.__screen)
 
     def dessinerFinVictoire(self):
         self.__placerBoutons()

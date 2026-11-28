@@ -77,6 +77,7 @@ bouton_plus_path = os.path.join(boutons_path, "PLUS_petit.png")
 bouton_moins_path = os.path.join(boutons_path, "MOINS_petit.png")
 bouton_defaite_path = os.path.join(boutons_path, "DEFAITE.png")
 bouton_victoire_path = os.path.join(boutons_path, "VICTOIRE.png")
+bouton_retour_path = os.path.join(boutons_path, "retour.png")
 # endregion
 
 # region SONS
