@@ -22,7 +22,7 @@ sons.charger()
 
 # Initialisation de la fenêtre
 screen = pygame.display.set_mode(config.screenSize, pygame.RESIZABLE)
-pygame.display.set_caption("Interface Provisoire")
+pygame.display.set_caption("Interface de Jeu ACL ")
 clock = pygame.time.Clock()
 # Gestion du mode plein écran
 pleinEcran = False
