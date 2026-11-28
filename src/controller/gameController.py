@@ -146,11 +146,11 @@ class GameController:
         elif event.type == config.EVENT_DEGATS:
             if self.__player.estMort():
                 sons.jouer("mort")
-                return "fin"
+                return "finDefaite"
 
         if self.__player.toucheEntite(self.__fin):
             sons.jouer("victoire")
-            return "fin"
+            return "finVictoire"
 
         return "jeu"
 
