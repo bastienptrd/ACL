@@ -98,6 +98,18 @@ class MenuView:
                                        config.bouton_gameplay_path, sonClic)
 
         # Bouton de retour dans les sous-menus
+        self.__boutonRetour = Bouton(
+            None,
+            (0.88, 0.92),
+            (300, 80),
+            36,
+            #config.IMG_BOUTON_RETOUR,
+            config.bouton_retour_path,
+            sonClic
+        )
+        # Bouton du menu pause
+        self.__boutonReprendre = Bouton("Reprendre", (0.5, 0.5), (300, 70), 48, None, sonClic)
+        self.__boutonMenuPrincipal = Bouton("Menu principal", (0.5, 0.65), (300, 70), 48, None, sonClic)
         self.__boutonRetour = Bouton(None, (0.88, 0.92), (300, 80), 36, config.bouton_retour_path, sonClic)
 
         #Boutons pour le menu de fin
@@ -144,7 +156,7 @@ class MenuView:
             self.__boutonMusiqueMoins, self.__boutonMusiquePlus,
             self.__boutonVictoire, self.__boutonDefaite,
             self.__boutonSonsMoins, self.__boutonSonsPlus,
-            self.__boutonRetour,
+            self.__boutonRetour,self.__boutonReprendre, self.__boutonMenuPrincipal,
         ]
         for action in self.__boutonsCommande:
             self.__tousLesBoutons.append(self.__boutonsCommande[action])
@@ -164,6 +176,12 @@ class MenuView:
 
     def getBoutonCommande(self):
         return self.__boutonCommande
+
+    def getBoutonReprendre(self):
+        return self.__boutonReprendre
+
+    def getBoutonMenuPrincipal(self):
+        return self.__boutonMenuPrincipal
 
     def getBoutonGameplay(self):
         return self.__boutonGameplay
@@ -302,7 +320,14 @@ class MenuView:
                 bouton.changerTexte(action + " : " + nomTouche)
             bouton.dessiner(self.__screen)
 
-    '''def dessinerFin(self):
+    def dessinerPause(self):
+        self.__placerBoutons()
+        self.__screen.blit(self.__fond, (0, 0))
+        self.__dessinerTitre("Pause")
+        self.__boutonReprendre.dessiner(self.__screen)
+        self.__boutonMenuPrincipal.dessiner(self.__screen)
+
+    def dessinerFin(self):
         self.__screen.fill((255, 0, 0))
         self.__dessinerTitre("FIN")
 '''

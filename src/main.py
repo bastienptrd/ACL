@@ -41,7 +41,7 @@ while running:
     dt = clock.tick(config.imageParSeconde) / 1000.0  # Temps écoulé depuis la dernière frame en secondes
 
 
-   
+
     # Gestion des événements
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
@@ -59,9 +59,9 @@ while running:
             etat = gameController.gererEvenement(event)
         else:
             etat = menuController.gererEvenement(event, etat)
-            # On crée la partie tout de suite : les événements suivants de cette image vont au jeu
-            if etat == "jeu":
-                gameController.initialiserVariable(menuController.recupererDifficulte())
+
+    if ancienneFenetre != etat and etat == "jeu" and ancienneFenetre != "pause":
+        gameController.initialiserVariable(menuController.recupererDifficulte())
 
     # Gestion Update
     if etat == "jeu":

@@ -94,9 +94,14 @@ class MenuController:
 
         elif etat == "finVictoire":
             if self.__vue.getBoutonMenu().gererEvenement(event):
-                return "menu"
-            if self.__vue.getBoutonRejouer().gererEvenement(event):
+        elif etat == "pause":
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 return "jeu"
+            if self.__vue.getBoutonReprendre().gererEvenement(event):
+                return "jeu"
+            if self.__vue.getBoutonMenuPrincipal().gererEvenement(event):
+                return "menu"
+
 
         elif etat == "finDefaite":
             if self.__vue.getBoutonMenu().gererEvenement(event):
@@ -119,6 +124,10 @@ class MenuController:
             self.__vue.dessinerFinVictoire()
         elif etat == "finDefaite":
             self.__vue.dessinerFinDefaite()
+        elif etat == "pause":
+            self.__vue.dessinerPause()
+        elif etat == "fin":
+            self.__vue.dessinerFin()
 
     def recupererDifficulte(self) -> int:
         return self.__difficulteChoisit
