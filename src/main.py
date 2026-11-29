@@ -74,7 +74,7 @@ while running:
         gameController.dessiner()
     else:
         menuController.dessiner(etat)
-kneklvnejgk
+
     pygame.display.flip()
 
 pygame.quit()
