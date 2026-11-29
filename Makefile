@@ -11,3 +11,6 @@ prettier-check:
 play:
 	@echo "The game is starting..."
 	uv run src/main.py
+test :
+	@echo "tests en cours..."
+	python -m unittest discover -s tests
