@@ -126,7 +126,7 @@ distanceRayonMur = 0.1
 vitesseFantome = 1
 vieFantome = 100
 tailleCollisionFantome = (0.2, 0.17)
-degatFantome = 10
+degatFantome = 30
 tempsEntreDeuxAttaqueFantome = 1
 distanceVueFantome = 1
 # endregion
@@ -135,7 +135,7 @@ distanceVueFantome = 1
 vitesseMonstreVert = 0.3
 vieMonstreVert = 200
 tailleCollisionMonstreVert = (0.2, 0.17)
-degatMonstreVert = 20
+degatMonstreVert = 40
 tempsEntreDeuxAttaqueMonstreVert = 2
 distanceVueMonstreVert = 3
 # endregion
