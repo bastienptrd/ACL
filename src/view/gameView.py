@@ -260,6 +260,13 @@ class GameView:
                 imageCharacter
             )
 
+            if isinstance(entite, Bullet):
+                # On agrandit la balle et on l'oriente dans sa direction de déplacement
+                # (l'image d'origine pointe vers la droite)
+                imageCharacter = pygame.transform.scale_by(imageCharacter, config.zoomBullet)
+                angle = pygame.Vector2(1, 0).angle_to(entite.direction)
+                imageCharacter = pygame.transform.rotate(imageCharacter, -angle)
+
             tailleX, tailleY = imageCharacter.get_rect().size
             rectImage = pygame.rect.Rect(0, 0, tailleX, tailleY)
             rectImage.center = coordScreenX, coordScreenY

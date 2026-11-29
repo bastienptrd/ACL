@@ -176,6 +176,7 @@ hauteurOmbreItem = 20
 tailleCaseRendu = (300, 300)
 tailleCharacter = (64, 64)
 tailleBullet = (100, 100)
+zoomBullet = 3  # agrandissement de l'image des balles
 
 # region OMBRE
 opaciteFond = 255

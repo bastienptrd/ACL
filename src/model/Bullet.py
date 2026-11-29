@@ -11,7 +11,7 @@ class Bullet(Entite):
                          pygame.rect.Rect(0, 0, config.tailleCollisionBullet[0] * config.tailleCaseRendu[0],
                                           config.tailleCollisionBullet[1] * config.tailleCaseRendu[1]))
         self.damage = config.bullet_damage
-        self.direction = direction
+        self.direction = pygame.Vector2(direction)  # copie : la balle garde sa direction de tir
         self.speed = config.vitesseBullet
 
     def deplacer(self, dt: float) -> None:
