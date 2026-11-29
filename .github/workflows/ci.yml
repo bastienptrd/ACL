@@ -27,3 +27,26 @@ jobs:
 
       # 2. Vérifie le formatage avec la commande du Makefile
       - run: make prettier-check
+
+  test:
+    # Machine virtuelle Linux fournie gratuitement par GitHub
+    runs-on: ubuntu-latest
+    env:
+      # Pas d'écran ni de carte son sur la machine GitHub :
+      # pygame utilise des pilotes "factices"
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+    steps:
+      # 1. Récupère le code (chaque job repart d'une machine vide)
+      - uses: actions/checkout@v4
+
+      # 2. Installe uv (le gestionnaire Python du projet)
+      - uses: astral-sh/setup-uv@v6
+
+      # 3. Lance tous les tests avec coverage.
+      #    Si un seul test échoue, la commande renvoie une erreur
+      #    et la CI est marquée en échec (croix rouge)
+      - run: uv run coverage run -m unittest discover -v -s tests
+
+      # 4. Affiche le rapport de couverture dans les logs
+      - run: uv run coverage report
