@@ -13,4 +13,5 @@ play:
 	uv run src/main.py
 test :
 	@echo "tests en cours..."
-	python -m unittest discover -s tests
+	uv run coverage run -m unittest discover -s tests
+	uv run coverage report
