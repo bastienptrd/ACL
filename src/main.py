@@ -44,7 +44,7 @@ while running:
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             running = False
-
+dsfesfe
         # Redimensionnement de la fenêtre du menu
         if event.type == pygame.VIDEORESIZE and etat != "jeu":
             screen = pygame.display.set_mode(
