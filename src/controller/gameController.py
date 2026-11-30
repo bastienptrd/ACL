@@ -84,6 +84,7 @@ class GameController:
         self.__vue.updateRayon()
 
     def __player_mouvement(self, dt):
+        ddfzeff
         deplacement = False
         mouvements = [("Haut", "up"), ("Bas", "down"), ("Gauche", "left"), ("Droite", "right")]
         for action, direction in mouvements:
