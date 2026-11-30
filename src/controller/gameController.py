@@ -80,6 +80,9 @@ class GameController:
         self.__vue.changeGrille(self.__labyrinthe.grille)
         pygame.mixer.stop()  # nouvelle partie : on coupe les sons de la précédente
 
+        self.__vue.changerLongueurRayonViePlayer(self.__player)
+        self.__vue.updateRayon()
+
     def __player_mouvement(self, dt):
         deplacement = False
         mouvements = [("Haut", "up"), ("Bas", "down"), ("Gauche", "left"), ("Droite", "right")]
