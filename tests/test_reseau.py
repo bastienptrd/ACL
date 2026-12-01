@@ -250,6 +250,22 @@ class TestPartieEnReseau(AvecDeuxJeux):
         joueurs[1].health = 0
         self.assertEqual(self.jeuHote.updateJeu(1 / 60), "finDefaite")
 
+    def test_les_phenomenes_arrivent_chez_le_client(self):
+        nombreMonstres = len(self.jeuHote.recupEnnemis())
+        self.jeuHote.declencherPhenomene("horde")
+        self.jeuHote.declencherPhenomene("seisme")
+        self.jeuHote.declencherPhenomene("luneDeSang")
+        self.imageHote()
+        self.recevoirClient("etat")
+        self.jeuClient.appliquerEtat(self.interpolateur.etat())
+
+        self.assertEqual(len(self.jeuClient.recupEnnemis()), nombreMonstres + config.araigneesParNid)
+        self.assertEqual([e.name for e in self.jeuClient.recupEnnemis()], [e.name for e in self.jeuHote.recupEnnemis()])
+        self.assertEqual(self.jeuClient.recupLabyrinthe().grille, self.jeuHote.recupLabyrinthe().grille)
+        self.assertEqual(self.jeuClient.recupPhenomenes().actif(), "luneDeSang")
+        self.jeuClient.updateClient(1 / 60)
+        self.jeuClient.dessiner()
+
     def test_deconnexion_d_un_joueur(self):
         self.jeuHote.deconnecterJoueur(1)
 

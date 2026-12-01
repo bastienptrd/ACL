@@ -4,10 +4,12 @@ import sprites
 from model.Character import *
 from model.chemin import CartesDistances, distanceDepuis, prochaineCase
 from model.Entite import chargerImage
+from model.visibilite import estBloquant
 
 # États de l'IA des monstres
 ERRANCE, TRAQUE, ENQUETE, FUITE, FIGE, PREPARATION, CHARGE, GARDE = (
     "errance", "traque", "enquete", "fuite", "fige", "preparation", "charge", "garde")
+DEGUISE, SOUS_TERRE, EMERGENCE = "deguise", "sousTerre", "emergence"
 
 
 class ContexteIA:
@@ -59,6 +61,7 @@ class Ennemi(Character):
         self.tempsErrance = 0.0
         self.cibleEnquete = None
         self.aleatoire = random.Random(int(position[0] * 1000 + position[1] * 7))
+        self.__signaux: list[str] = []  # ce qui vient d'arriver au monstre (dévoilé, surgi...), lu par le jeu
 
         # Images redimensionnées une seule fois (avant : à chaque image affichée)
         self.images = [
@@ -96,6 +99,34 @@ class Ennemi(Character):
     def figeParLaLumiere(self) -> bool:
         """True si le monstre ne peut pas bouger quand la lampe l'éclaire"""
         return False
+
+    # region Particularités (redéfinies par certains monstres)
+    def estCache(self) -> bool:
+        """True si le monstre est invisible (sous terre...) : ni image, ni yeux, ni flash"""
+        return False
+
+    def estTouchable(self) -> bool:
+        """False si les balles le traversent"""
+        return not self.estCache()
+
+    def estSilencieux(self) -> bool:
+        """True si on ne doit pas l'entendre (une mimique déguisée ne se trahit pas)"""
+        return False
+
+    def traverseMurs(self) -> bool:
+        return False
+
+    def lueur(self) -> tuple[float, tuple, float] | None:
+        """Lumière émise par le monstre : (rayon en cases, couleur, intensité), ou None"""
+        return None
+
+    def signaler(self, signal: str) -> None:
+        self.__signaux.append(signal)
+
+    def consommerSignaux(self) -> list[str]:
+        signaux, self.__signaux = self.__signaux, []
+        return signaux
+    # endregion
 
     # region Étourdissement et peur
     def etourdir(self, duree: float) -> None:
@@ -372,5 +403,202 @@ class Araignee(Ennemi):
         return super()._comportement(contexte, dt)
 
 
+class Mimique(Ennemi):
+    """Se fait passer pour un objet à ramasser, et se jette sur qui s'en approche"""
+
+    def __init__(self, position: pygame.Vector2):
+        super().__init__("Mimique", config.vieMimique, config.vitesseMimique, position, sprites.imagesMonstre("Mimique"),
+                         config.ennemi_imgMort_path, rectCollision(config.tailleCollisionMimique), pygame.Vector2(0, 1),
+                         config.degatMimique, config.tempsEntreDeuxAttaqueMimique, config.distanceVueMimique)
+        self.etat = DEGUISE
+        chemin = self.aleatoire.choice([config.bandage_img_path, config.torche_img_path, config.munition_img_path])
+        objet = chargerImage(chemin)
+        # Les monstres sont affichés plus grands que les objets : le déguisement compense
+        self.__deguisement = pygame.transform.scale(objet, (max(1, int(objet.get_width() / config.zoomPersonnage)),
+                                                            max(1, int(objet.get_height() / config.zoomPersonnage))))
+        self.tempsFrenesie = 0.0
+        self.tempsSansProie = 0.0
+
+    def mettreAJour(self, dt: float) -> None:
+        super().mettreAJour(dt)
+        self.tempsFrenesie = max(0.0, self.tempsFrenesie - dt)
+
+    def estDeguisee(self) -> bool:
+        return self.etat == DEGUISE and self.health > 0
+
+    def estSilencieux(self) -> bool:
+        return self.estDeguisee()
+
+    def recupererImage(self):
+        if self.estDeguisee():
+            return self.__deguisement
+        return super().recupererImage()
+
+    def devoiler(self) -> None:
+        if self.etat != DEGUISE:
+            return
+        self.etat = TRAQUE
+        self.tempsFrenesie = config.dureeFrenesieMimique
+        self.tempsSansProie = 0.0
+        self.signaler("devoilee")
+
+    def subirDegats(self, montant: int) -> None:
+        super().subirDegats(montant)
+        self.devoiler()  # une balle la démasque
+
+    def etourdir(self, duree: float) -> None:
+        super().etourdir(duree)
+        self.devoiler()  # le flash aussi
+
+    def _comportement(self, contexte: ContexteIA, dt: float) -> tuple[pygame.Vector2, float]:
+        joueur = contexte.joueur.getPosition()
+        if self.etat == DEGUISE:
+            if self.getPosition().distance_to(joueur) >= config.distanceReveilMimique:
+                return pygame.Vector2(), 0.0
+            self.devoiler()
+        if self.voit(contexte.joueur, contexte.grille):
+            self.tempsSansProie = 0.0
+        else:
+            self.tempsSansProie += dt
+            if self.tempsSansProie > config.delaiRedeguisementMimique:
+                self.etat = DEGUISE  # elle reprend sa forme d'objet, là où elle est
+                return pygame.Vector2(), 0.0
+        direction, vitesse = super()._comportement(contexte, dt)
+        if self.tempsFrenesie > 0 and self.etat == TRAQUE:
+            vitesse = config.vitesseFrenesieMimique
+        return direction, vitesse
+
+
+def _caseLibre(grille, position) -> bool:
+    x, y = case(position)
+    return 0 <= x < len(grille) and 0 <= y < len(grille[0]) and not estBloquant(grille[x][y])
+
+
+class _Traverseur(Ennemi):
+    """Monstre qui se déplace en ligne droite, à travers les murs"""
+
+    def _errerToutDroit(self, contexte: ContexteIA) -> pygame.Vector2:
+        grille = contexte.grille
+        if self.cibleErrance is None or self.getPosition().distance_to(self.cibleErrance) < 0.3 or self.tempsErrance > 10:
+            libres = [(x, y) for x in range(len(grille)) for y in range(len(grille[0])) if not estBloquant(grille[x][y])]
+            self.cibleErrance = pygame.Vector2(self.aleatoire.choice(libres)) + pygame.Vector2(0.5, 0.5) if libres else None
+            self.tempsErrance = 0.0
+        if self.cibleErrance is None:
+            return pygame.Vector2()
+        ecart = pygame.Vector2(self.cibleErrance) - self.getPosition()
+        return ecart.normalize() if ecart.length_squared() > 1e-6 else pygame.Vector2()
+
+
+class Fouisseur(_Traverseur):
+    """Nage sous terre à travers les murs, surgit sous les pieds du joueur, puis replonge"""
+    ouie = config.ouieFouisseur
+
+    def __init__(self, position: pygame.Vector2):
+        super().__init__("Fouisseur", config.vieFouisseur, config.vitesseFouisseur, position, sprites.imagesMonstre("Fouisseur"),
+                         config.ennemi_imgMort_path, rectCollision(config.tailleCollisionFouisseur), pygame.Vector2(0, 1),
+                         config.degatFouisseur, config.tempsEntreDeuxAttaqueFouisseur, 8)
+        self.etat = SOUS_TERRE
+        self.tempsPhase = 0.0
+
+    def estCache(self) -> bool:
+        return self.etat == SOUS_TERRE and self.health > 0
+
+    def estTouchable(self) -> bool:
+        return self.etat not in (SOUS_TERRE, EMERGENCE)
+
+    def traverseMurs(self) -> bool:
+        return self.etat == SOUS_TERRE
+
+    def attaqueAutorisee(self, contexte: ContexteIA) -> bool:
+        return self.etat not in (SOUS_TERRE, EMERGENCE)
+
+    def _comportement(self, contexte: ContexteIA, dt: float) -> tuple[pygame.Vector2, float]:
+        joueur = contexte.joueur.getPosition()
+        if self.etat == EMERGENCE:
+            self.tempsPhase -= dt
+            if self.tempsPhase <= 0:
+                self.etat = TRAQUE
+                self.tempsPhase = config.dureeSurfaceFouisseur
+                self.signaler("surgi")
+            return pygame.Vector2(), 0.0
+
+        if self.etat == SOUS_TERRE:
+            ecart = joueur - self.getPosition()
+            if ecart.length() < config.distanceSurgissement and _caseLibre(contexte.grille, self.getPosition()):
+                # Il se place au centre de la case : il ne surgira jamais dans un mur
+                self.setPosition(pygame.Vector2(case(self.getPosition())) + pygame.Vector2(0.5, 0.5))
+                self.etat = EMERGENCE
+                self.tempsPhase = config.dureeSurgissement
+                self.signaler("emerge")
+                return pygame.Vector2(), 0.0
+            entendu = self._entend(contexte)
+            if ecart.length() < 10:
+                cible = joueur
+            elif entendu is not None:
+                cible = entendu
+            else:
+                return self._errerToutDroit(contexte), self.speed * 0.7
+            ecart = cible - self.getPosition()
+            return (ecart.normalize() if ecart.length_squared() > 1e-6 else pygame.Vector2()), self.speed
+
+        # À la surface : il chasse un moment, puis replonge
+        self.tempsPhase -= dt
+        if self.tempsPhase <= 0:
+            self.etat = SOUS_TERRE
+            self.signaler("plonge")
+            return pygame.Vector2(), 0.0
+        direction, _ = super()._comportement(contexte, dt)
+        return direction, config.vitesseSurfaceFouisseur
+
+
+class FeuFollet(_Traverseur):
+    """Lueur bleue qui flotte à travers les murs, attirée par les lampes : elle vole leur lumière"""
+
+    def __init__(self, position: pygame.Vector2):
+        super().__init__("Feu follet", config.vieFeuFollet, config.vitesseFeuFollet, position, sprites.imagesMonstre("FeuFollet"),
+                         config.ennemi_imgMort_path, rectCollision(config.tailleCollisionFeuFollet), pygame.Vector2(0, 1),
+                         0, 1.0, 0)
+        self.lumiereVolee = 0.0  # part de pile volée (en pile entière)
+
+    def traverseMurs(self) -> bool:
+        return True
+
+    def estTouchable(self) -> bool:
+        return False  # les balles le traversent : seul le flash le dissipe
+
+    def lueur(self) -> tuple[float, tuple, float] | None:
+        if self.health <= 0:
+            return None
+        t = self.recupTempsAnimation()
+        intensite = 0.75 + 0.2 * math.sin(t * 5.3) * math.sin(t * 1.7)
+        return config.rayonLumiereFeuFollet * (1 + 0.6 * min(1.0, self.lumiereVolee)), config.couleurFeuFollet, intensite
+
+    def attaque(self, other: Character) -> bool:
+        if not super().attaque(other):
+            return False
+        vol = min(other.opacite, config.volFeuFollet * config.opaciteMax)
+        other.opacite -= vol
+        self.lumiereVolee += vol / config.opaciteMax
+        self.effrayer(config.dureeFuiteFeuFollet)  # repu, il s'enfuit
+        return True
+
+    def _comportement(self, contexte: ContexteIA, dt: float) -> tuple[pygame.Vector2, float]:
+        joueur = contexte.joueur.getPosition()
+        ecart = joueur - self.getPosition()
+        if self.tempsPeur > 0:
+            self.etat = FUITE
+            return (-ecart.normalize() if ecart.length_squared() > 1e-6 else pygame.Vector2()), config.vitesseFuiteFeuFollet
+        if ecart.length() < config.distanceAttirance and not contexte.lampeEteinte:
+            self.etat = TRAQUE
+            return (ecart.normalize() if ecart.length_squared() > 1e-6 else pygame.Vector2()), self.speed
+        self.etat = ERRANCE
+        return self._errerToutDroit(contexte), self.speed * 0.6
+
+
 TYPES_MONSTRES = {"Fantome": Fantome, "MonstreVert": MonstreVert, "Rodeur": Rodeur, "Hurleur": Hurleur,
-                  "Araignee": Araignee}
+                  "Araignee": Araignee, "Mimique": Mimique, "Fouisseur": Fouisseur, "FeuFollet": FeuFollet}
+
+
+def nomType(ennemi: Ennemi) -> str:
+    """Clé de TYPES_MONSTRES d'un monstre (pour le recréer sur un autre ordinateur)"""
+    return next(nom for nom, classe in TYPES_MONSTRES.items() if type(ennemi) is classe)

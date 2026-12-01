@@ -366,9 +366,9 @@ dureeMessage = 3.5
 
 # Monstres : composition par difficulté (les araignées viennent par nids de plusieurs)
 compositionMonstresDifficulte = [
-    {"Fantome": 2, "MonstreVert": 1, "Araignee": 1, "Hurleur": 1, "Rodeur": 0},
-    {"Fantome": 2, "MonstreVert": 2, "Araignee": 2, "Hurleur": 1, "Rodeur": 1},
-    {"Fantome": 3, "MonstreVert": 2, "Araignee": 3, "Hurleur": 2, "Rodeur": 1},
+    {"Fantome": 2, "MonstreVert": 1, "Araignee": 1, "Hurleur": 1, "Rodeur": 0, "Mimique": 1, "Fouisseur": 0, "FeuFollet": 1},
+    {"Fantome": 2, "MonstreVert": 2, "Araignee": 2, "Hurleur": 1, "Rodeur": 1, "Mimique": 2, "Fouisseur": 1, "FeuFollet": 1},
+    {"Fantome": 3, "MonstreVert": 2, "Araignee": 3, "Hurleur": 2, "Rodeur": 1, "Mimique": 3, "Fouisseur": 2, "FeuFollet": 2},
 ]
 araigneesParNid = 3
 distanceApparitionMin = 5  # en cases de marche depuis le départ
@@ -411,6 +411,68 @@ distanceVueAraignee = 5
 tailleCollisionAraignee = (0.14, 0.12)
 couleurYeuxAraignee = (255, 40, 60)
 yeuxAraignee = [(0.46, 0.4), (0.54, 0.4)]
+
+# Mimique : un objet à ramasser... qui a des dents
+vieMimique = 70
+vitesseMimique = 1.4
+vitesseFrenesieMimique = 2.7  # juste après s'être dévoilée
+dureeFrenesieMimique = 3.5
+degatMimique = 25
+tempsEntreDeuxAttaqueMimique = 1.0
+distanceVueMimique = 6
+distanceReveilMimique = 0.75  # en cases : elle se jette sur qui s'approche
+delaiRedeguisementMimique = 12  # sans proie en vue pendant ce temps, elle redevient un objet
+tailleCollisionMimique = (0.2, 0.17)
+couleurYeuxMimique = (255, 220, 60)
+yeuxMimique = [(0.36, 0.42), (0.64, 0.42)]
+
+# Fouisseur : il nage sous terre (à travers les murs) et surgit sous vos pieds
+vieFouisseur = 110
+vitesseFouisseur = 1.5  # sous terre
+vitesseSurfaceFouisseur = 1.1
+degatFouisseur = 30
+tempsEntreDeuxAttaqueFouisseur = 1.3
+distanceSurgissement = 0.9  # en cases
+dureeSurgissement = 0.9  # le sol se fissure : il reste ce temps pour s'écarter
+dureeSurfaceFouisseur = 4.0  # puis il replonge
+ouieFouisseur = 1.2
+tailleCollisionFouisseur = (0.22, 0.2)
+couleurYeuxFouisseur = (255, 120, 30)
+yeuxFouisseur = [(0.38, 0.3), (0.62, 0.3)]
+couleurTerre = (70, 52, 36)
+
+# Feu follet : une lueur bleue qui flotte à travers les murs et vole la lumière de la lampe
+vieFeuFollet = 1
+vitesseFeuFollet = 0.75
+vitesseFuiteFeuFollet = 1.6
+distanceAttirance = 4.5  # il vient vers les lampes allumées à cette distance
+volFeuFollet = 0.3  # part de la pile volée à chaque contact
+dureeFuiteFeuFollet = 5
+couleurFeuFollet = (90, 170, 255)
+rayonLumiereFeuFollet = 1.5
+tailleCollisionFeuFollet = (0.16, 0.16)
+
+# Phénomènes : événements étranges qui frappent tout le labyrinthe de temps en temps
+delaiPremierPhenomene = [70, 55, 40]  # secondes avant le premier, par difficulté
+intervallePhenomene = [(60, 90), (45, 75), (35, 60)]
+dureesPhenomenes = {"panne": 6, "luneDeSang": 15, "vertige": 8, "brume": 16, "seisme": 2.5, "horde": 3, "aubaine": 3}
+poidsPhenomenes = {"panne": 3, "luneDeSang": 3, "vertige": 2, "brume": 3, "seisme": 3, "horde": 2, "aubaine": 2}
+titresPhenomenes = {"panne": "PANNE GÉNÉRALE", "luneDeSang": "LUNE DE SANG", "vertige": "VERTIGE", "brume": "BRUME",
+                    "seisme": "SÉISME", "horde": "ÉCLOSION", "aubaine": "AUBAINE"}
+messagesPhenomenes = {
+    "panne": "Toutes les lampes s'éteignent d'un coup...",
+    "luneDeSang": "La lumière vire au rouge. Les monstres deviennent fous.",
+    "vertige": "Tout tourne... Vos jambes ne vous obéissent plus.",
+    "brume": "Une brume épaisse étouffe vos lampes.",
+    "seisme": "Le sol tremble ! Des murs s'effondrent.",
+    "horde": "Quelque chose vient d'éclore, quelque part...",
+    "aubaine": "Des objets sont apparus dans le labyrinthe.",
+}
+vitesseLuneDeSang = 1.45  # multiplicateur de la vitesse des monstres
+porteeBrume = 0.5  # multiplicateur de la portée des lampes
+mursSeisme = (2, 4)  # nombre de murs abattus
+objetsAubaine = 3
+touchePhenomeneDebug = pygame.K_p  # en mode test (Alt + D), déclenche le phénomène suivant
 # endregion
 
 # region RESEAU

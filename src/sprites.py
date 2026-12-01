@@ -84,6 +84,61 @@ def __araignee(image: int) -> pygame.Surface:
     return __agrandir(s)
 
 
+def __mimique(image: int) -> pygame.Surface:
+    s = __nouvelle()
+    bois, sombre, chair = (120, 75, 40), (70, 42, 22), (150, 20, 35)
+    ouverture = (3, 6, 9)[image]
+    # Coffre dont le couvercle est une mâchoire
+    pygame.draw.rect(s, bois, (5, 16, 22, 13), border_radius=2)
+    pygame.draw.rect(s, sombre, (5, 16, 22, 13), 1, border_radius=2)
+    pygame.draw.rect(s, (40, 10, 15), (6, 16 - ouverture, 20, ouverture + 2))  # gueule
+    pygame.draw.rect(s, bois, (5, 9 - ouverture, 22, 7), border_radius=2)  # couvercle relevé
+    pygame.draw.rect(s, sombre, (5, 9 - ouverture, 22, 7), 1, border_radius=2)
+    for x in range(7, 26, 3):  # rangées de dents
+        pygame.draw.polygon(s, (235, 230, 210), [(x, 16 - ouverture), (x + 1, 19 - ouverture), (x + 2, 16 - ouverture)])
+        pygame.draw.polygon(s, (235, 230, 210), [(x, 17), (x + 1, 14), (x + 2, 17)])
+    # Langue qui pend
+    pygame.draw.line(s, chair, (16, 17), (18 + ouverture // 3, 26), 3)
+    pygame.draw.rect(s, (200, 170, 60), (14, 21, 4, 4))  # serrure
+    # Petites pattes griffues
+    for x in (7, 13, 19, 25):
+        pygame.draw.line(s, sombre, (x, 29), (x - 1, 31), 1)
+    return __agrandir(s)
+
+
+def __fouisseur(image: int) -> pygame.Surface:
+    s = __nouvelle()
+    peau, plis, griffe = (110, 85, 70), (70, 52, 42), (230, 220, 200)
+    tremblement = (-1, 0, 1)[image]
+    # Gros ver ridé qui sort de terre
+    pygame.draw.ellipse(s, (45, 33, 24), (3, 24, 26, 8))  # trou
+    pygame.draw.ellipse(s, peau, (9 + tremblement, 6, 14, 22))
+    for y in (12, 16, 20, 24):
+        pygame.draw.arc(s, plis, (9 + tremblement, y - 3, 14, 6), math.pi, math.tau, 1)
+    # Bouche ronde garnie de crocs
+    pygame.draw.circle(s, (35, 8, 10), (16 + tremblement, 10), 4)
+    for k in range(6):
+        angle = k * math.tau / 6
+        pygame.draw.line(s, griffe, (16 + tremblement + math.cos(angle) * 4, 10 + math.sin(angle) * 4),
+                         (16 + tremblement + math.cos(angle) * 2, 10 + math.sin(angle) * 2), 1)
+    # Griffes de taupe de chaque côté
+    for cote in (-1, 1):
+        base = (16 + cote * 7 + tremblement, 20)
+        pygame.draw.line(s, peau, base, (base[0] + cote * 5, base[1] + 3), 3)
+        for doigt in (-1, 0, 1):
+            pygame.draw.line(s, griffe, (base[0] + cote * 5, base[1] + 3), (base[0] + cote * 7, base[1] + 4 + doigt * 2), 1)
+    return __agrandir(s)
+
+
+def __feuFollet(image: int) -> pygame.Surface:
+    s = __nouvelle()
+    # Presque rien : une flamme pâle (sa lueur est dessinée par-dessus, dans le noir)
+    hauteur = (11, 13, 12)[image]
+    pygame.draw.ellipse(s, (120, 190, 255, 140), (12, 30 - hauteur - 8, 8, hauteur + 4))
+    pygame.draw.ellipse(s, (220, 240, 255, 200), (14, 30 - hauteur - 2, 4, hauteur - 2))
+    return __agrandir(s)
+
+
 def __fusee() -> pygame.Surface:
     s = __nouvelle()
     pygame.draw.rect(s, (190, 30, 25), (13, 8, 6, 18), border_radius=2)
@@ -114,7 +169,8 @@ def __cle() -> pygame.Surface:
     return __agrandir(s)
 
 
-__dessins = {"Rodeur": __rodeur, "Hurleur": __hurleur, "Araignee": __araignee}
+__dessins = {"Rodeur": __rodeur, "Hurleur": __hurleur, "Araignee": __araignee, "Mimique": __mimique,
+             "Fouisseur": __fouisseur, "FeuFollet": __feuFollet}
 __objets = {"fusee": __fusee, "leurre": __leurre, "cle": __cle}
 
 

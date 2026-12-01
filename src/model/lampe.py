@@ -48,6 +48,11 @@ class Lampe:
         self.__intensite = max(0.0, min(1.0, base))
         return self.__intensite
 
+    def forcerCoupure(self, duree: float) -> None:
+        """La lampe s'éteint pendant ce temps, quelle que soit sa pile (panne générale)"""
+        self.__tempsCoupure = max(self.__tempsCoupure, duree)
+        self.__intensite = config.intensiteLampeCoupee
+
     def definirIntensite(self, intensite: float) -> None:
         """Réseau : le client affiche l'intensité calculée par l'hôte"""
         self.__intensite = float(intensite)

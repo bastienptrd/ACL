@@ -2,6 +2,30 @@
 
 Toutes les évolutions du jeu, de la plus récente à la plus ancienne.
 
+## v3.5.0 - 2026-12-01
+
+Le labyrinthe devient imprévisible : trois nouveaux monstres et des phénomènes étranges qui bouleversent la partie.
+
+### Ajouté
+
+- La Mimique se fait passer pour un objet à ramasser et se jette sur qui s'en approche. Un tir ou un flash la démasque, et elle reprend sa forme d'objet si elle perd sa proie.
+- Le Fouisseur nage sous terre, à travers les murs. On voit seulement la terre remuer : quand le sol se fissure, il faut s'écarter avant qu'il surgisse. Il ne craint les balles qu'une fois sorti, puis il replonge.
+- Le Feu follet est une lueur bleue qu'on aperçoit de loin. Il flotte à travers les murs, attiré par les lampes allumées, et vole une partie de leur pile. Les balles le traversent : seul un flash le dissipe, et rend la lumière volée.
+- De temps en temps, un phénomène frappe tout le labyrinthe, annoncé en haut de l'écran avec le temps qui reste :
+  - Panne générale : toutes les lampes s'éteignent quelques secondes.
+  - Lune de sang : tout devient rouge et les monstres sont plus rapides.
+  - Vertige : l'image tangue et les commandes de déplacement sont inversées.
+  - Brume : la portée des lampes est réduite de moitié.
+  - Séisme : l'écran tremble et des murs s'effondrent, ouvrant de nouveaux passages.
+  - Éclosion : un nid d'araignées éclot non loin.
+  - Aubaine : des objets utiles apparaissent dans les environs.
+- Les nouveaux monstres et les phénomènes ont leurs propres sons.
+- En mode test, la touche P déclenche le phénomène suivant.
+
+### Modifié
+
+- En multijoueur, les phénomènes, les murs effondrés et les araignées écloses sont les mêmes pour tous les joueurs. Les joueurs doivent avoir la version 3.5.0 pour jouer ensemble.
+
 ## v3.4.0 - 2026-12-01
 
 On ne survit plus seul : le labyrinthe se joue à plusieurs, en réseau local.

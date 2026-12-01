@@ -8,7 +8,9 @@ from moteur import evenements
 from view.particules import SystemeParticules
 
 # Couleurs des fluides des monstres : ectoplasme lumineux pour le fantôme, bave verte pour le monstre vert
-COULEURS_FLUIDES = {"Fantome": ((255, 170, 60), True), "Monstre vert": ((70, 150, 40), False)}
+COULEURS_FLUIDES = {"Fantome": ((255, 170, 60), True), "Monstre vert": ((70, 150, 40), False),
+                   "Mimique": ((150, 20, 35), False), "Fouisseur": ((110, 80, 50), False),
+                   "Feu follet": (config.couleurFeuFollet, True)}
 
 
 class Effets:
@@ -39,6 +41,9 @@ class Effets:
         bus.abonner(evenements.FLASH, self.__surFlash)
         bus.abonner(evenements.CRI, self.__surCri)
         bus.abonner(evenements.SORTIE_OUVERTE, self.__surSortieOuverte)
+        bus.abonner(evenements.SIGNAL_MONSTRE, self.__surSignalMonstre)
+        bus.abonner(evenements.LAMPE_VOLEE, self.__surLampeVolee)
+        bus.abonner(evenements.MUR_EFFONDRE, self.__surMurEffondre)
 
     def reinitialiser(self) -> None:
         self.particules.vider()
@@ -103,6 +108,33 @@ class Effets:
     def __surSortieOuverte(self, joueur, **_) -> None:
         position = joueur.getPosition()
         self.__gerbe(position.x, position.y, 30, 2.5, 0.8, 0.025, config.couleurCle, True, frottement=3)
+
+    def __surSignalMonstre(self, ennemi, signal, **_) -> None:
+        position = ennemi.getPosition()
+        if signal == "devoilee":
+            # Le déguisement vole en éclats
+            self.__gerbe(position.x, position.y, 25, 2.4, 0.6, 0.03, (130, 85, 45), False, frottement=5, gravite=1.5)
+            self.__gerbe(position.x, position.y, 10, 1.5, 0.5, 0.025, (150, 20, 35), False, frottement=5, gravite=1.5)
+        elif signal in ("emerge", "surgi", "plonge"):
+            nombre = {"emerge": 10, "surgi": 45, "plonge": 25}[signal]
+            self.__gerbe(position.x, position.y, nombre, 2.8 if signal == "surgi" else 1.4, 0.7, 0.035,
+                         config.couleurTerre, False, frottement=4, gravite=2.0)
+            if signal == "surgi":
+                self.__ondes.append([position.x, position.y, 2.5, 0.0])
+                self.__taches.append((position.x, position.y, (30, 22, 15), 0.22))
+
+    def __surLampeVolee(self, joueur, ennemi, **_) -> None:
+        # La lumière s'échappe de la lampe vers le feu follet
+        depart, arrivee = joueur.getPosition(), ennemi.getPosition()
+        ecart = arrivee - depart
+        angle = math.atan2(ecart.y, ecart.x)
+        self.__gerbe(depart.x, depart.y, 30, 3.0, 0.5, 0.025, (150, 200, 255), True, angle, 0.8, frottement=2)
+        self.__flashs.append([arrivee.x, arrivee.y, 2.0, config.couleurFeuFollet, 0.3, 0.3])
+
+    def __surMurEffondre(self, position, **_) -> None:
+        self.__gerbe(position.x, position.y, 50, 3.0, 1.0, 0.04, (95, 88, 80), False, frottement=3, gravite=2.5)
+        self.__gerbe(position.x, position.y, 25, 1.0, 1.6, 0.06, (60, 56, 52), False, frottement=1.5)
+        self.__taches.append((position.x, position.y, (35, 32, 30), 0.3))
 
     def emettreFusees(self, dt: float, objets) -> None:
         """Étincelles qui jaillissent des fusées allumées"""

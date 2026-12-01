@@ -21,6 +21,7 @@ EVENEMENTS_RELAYES = (
     evenements.OBJET_RAMASSE, evenements.FLASH, evenements.POUVOIR_INDISPONIBLE, evenements.FUSEE_LANCEE,
     evenements.LEURRE_LANCE, evenements.LEURRE_JOUE, evenements.CRI, evenements.SORTIE_SCELLEE,
     evenements.SORTIE_OUVERTE, evenements.BRUIT, evenements.MESSAGE, evenements.JOUEUR_TOMBE,
+    evenements.SIGNAL_MONSTRE, evenements.LAMPE_VOLEE, evenements.PHENOMENE, evenements.MUR_EFFONDRE,
 )
 
 

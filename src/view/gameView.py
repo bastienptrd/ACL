@@ -25,6 +25,9 @@ YEUX = {
     "Rodeur": (config.yeuxRodeur, config.couleurYeuxRodeur),
     "Hurleur": (config.yeuxHurleur, config.couleurYeuxHurleur),
     "Araignee": (config.yeuxAraignee, config.couleurYeuxAraignee),
+    "Mimique": (config.yeuxMimique, config.couleurYeuxMimique),
+    "Fouisseur": (config.yeuxFouisseur, config.couleurYeuxFouisseur),
+    "Feu follet": ([], (0, 0, 0)),
 }
 
 
@@ -60,6 +63,8 @@ class GameView:
         self.__joueurLocal = None
         self.__message = None
         self.__tempsMessage = 0.0
+        self.__tempsSeisme = 0.0
+        self.__policeGrande = None
         self.__eclairage = Eclairage()
         self.__effets = Effets()
         self.__postTraitement = PostTraitement()
@@ -149,6 +154,15 @@ class GameView:
         """Décor de la partie : les lumières fixes et leurs ombres sont calculées ici, une seule fois"""
         self.__decor = decor
         self.__effets.reinitialiser()
+        self.__calculerLumieresStatiques()
+
+    def actualiserGrille(self) -> None:
+        """Des murs ont été abattus : sol, ombres des torches et de la sortie sont recalculés"""
+        self.changeGrille(self.__grille)
+        self.__calculerLumieresStatiques()
+
+    def __calculerLumieresStatiques(self) -> None:
+        decor = self.__decor
         self.__lumieresStatiques = []
         for torche in decor["torches"]:
             polygone = polygoneVisibilite(self.__grille, torche["lumiere"], 0, math.tau, 72,
@@ -175,6 +189,9 @@ class GameView:
         bus.abonner(evenements.FLASH, self.__surFlash)
         bus.abonner(evenements.CRI, self.__surCri)
         bus.abonner(evenements.MESSAGE, self.__surMessage)
+        bus.abonner(evenements.LAMPE_VOLEE, self.__surLampeVolee)
+        bus.abonner(evenements.SIGNAL_MONSTRE, self.__surSignalMonstre)
+        bus.abonner(evenements.PHENOMENE, self.__surPhenomene)
         self.__effets.abonner(bus)
 
     def __surFlash(self, joueur=None, position=None, **_) -> None:
@@ -187,6 +204,25 @@ class GameView:
 
     def __surCri(self, **_) -> None:
         self.__camera.secouer(0.9)
+
+    def __surLampeVolee(self, joueur=None, **_) -> None:
+        if self.__estLocal(joueur):
+            self.__surMessage("Le feu follet a volé votre lumière ! Un flash vous la rendra.")
+            self.__camera.secouer(0.25)
+
+    def __surSignalMonstre(self, ennemi=None, signal=None, **_) -> None:
+        local = self.__joueurLocal
+        proche = local is not None and ennemi is not None and local.getPosition().distance_to(ennemi.getPosition()) < 3
+        if signal in ("devoilee", "surgi") and (proche or local is None):
+            self.__camera.secouer(0.6 if signal == "surgi" else 0.45)
+        elif signal == "emerge" and (proche or local is None):
+            self.__camera.secouer(0.3)
+
+    def __surPhenomene(self, phenomene: str, **_) -> None:
+        if phenomene == "seisme":
+            self.__tempsSeisme = config.dureesPhenomenes["seisme"]
+        elif phenomene == "panne":
+            self.__camera.secouer(0.2)
 
     def __surMessage(self, texte: str, **_) -> None:
         self.__message = texte
@@ -220,6 +256,7 @@ class GameView:
         self.__camera.placer(position)
         self.__tempsFonduRouge = 0.0
         self.__tempsFlashEcran = 0.0
+        self.__tempsSeisme = 0.0
         self.__position = self.__camera.recupPosition()
 
     def mettreAJour(self, dt: float, cible: pygame.Vector2, mouvement: pygame.Vector2,
@@ -233,6 +270,9 @@ class GameView:
         self.__effets.emettreFusees(dt, objets)
         self.__tempsFlashEcran = max(0.0, self.__tempsFlashEcran - dt)
         self.__tempsMessage = max(0.0, self.__tempsMessage - dt)
+        if self.__tempsSeisme > 0:
+            self.__tempsSeisme -= dt
+            self.__camera.secouer(min(1.0, 0.9 * self.__tempsSeisme))
 
     def opaciteFonduRouge(self) -> int:
         if config.dureeFonduRouge <= 0:
@@ -344,12 +384,20 @@ class GameView:
             rect.x += int(math.sin(entite.tempsPreparation * 90) * 4)  # il tremble avant de crier
         if isinstance(entite, Items):
             rect.y += int(math.sin(entite.tempsAnimation * config.vitesseOcsilation) * config.amplitudeOcsilations)
+        elif isinstance(entite, Ennemi) and entite.etat == "deguise":
+            # Déguisée en objet : elle flotte exactement comme eux
+            rect.y += int(math.sin(entite.recupTempsAnimation() * config.vitesseOcsilation) * config.amplitudeOcsilations)
+        elif isinstance(entite, Ennemi) and entite.etat == "emergence":
+            rect.x += int(math.sin(entite.recupTempsAnimation() * 70) * 3)
         return image, rect
 
     def dessinerEntiter(self, entite: Entite) -> None:
         """Dessine une entité (avant l'éclairage : elle n'est visible que si elle est éclairée)"""
         if entite.name == "Fin":
             return  # la sortie a son propre dessin
+        if isinstance(entite, Ennemi) and not entite.estMort() and entite.etat in ("sousTerre", "emergence"):
+            self.__dessinerTerreRemuee(entite)
+            return
         resultat = self.__rectImage(entite)
         if resultat is None:
             return
@@ -379,6 +427,35 @@ class GameView:
             rectCollision.center = self.convertirCoordNumVersEcran(entite.getPosition())
             pygame.draw.rect(self.__screen, (0, 0, 255), rectCollision, 2)
 
+    def __dessinerTerreRemuee(self, entite: Ennemi) -> None:
+        """Le fouisseur sous terre : une bosse de terre qui avance (visible seulement si on l'éclaire)"""
+        if estBloquant(self.__grille[int(entite.getPosition().x)][int(entite.getPosition().y)]):
+            return  # il passe sous un mur
+        centre = self.convertirCoordNumVersEcran(entite.getPosition())
+        tailleCase = self.__tailleRenduCase[0]
+        if not self.__surEcran(centre, tailleCase):
+            return
+        t = entite.recupTempsAnimation()
+        terre = config.couleurTerre
+        if entite.etat == "emergence":
+            # Le sol se fissure de plus en plus : il va surgir
+            progression = 1 - max(0.0, entite.tempsPhase) / config.dureeSurgissement
+            for k in range(7):
+                angle = k * math.tau / 7 + 0.4
+                longueur = tailleCase * (0.12 + 0.28 * progression) * (0.7 + 0.3 * math.sin(k * 3.1))
+                bout = (centre[0] + math.cos(angle) * longueur, centre[1] + math.sin(angle) * longueur * 0.6)
+                pygame.draw.line(self.__screen, (25, 18, 12), centre, bout, max(2, tailleCase // 48))
+            rayon = int(tailleCase * (0.12 + 0.1 * progression))
+            pygame.draw.ellipse(self.__screen, terre, (centre[0] - rayon, centre[1] - rayon // 2 + int(math.sin(t * 60) * 2), 2 * rayon, rayon))
+            return
+        for k in range(3):
+            # Petites mottes qui roulent derrière lui
+            dx = math.sin(t * 7 + k * 2.1) * tailleCase * 0.08
+            dy = math.cos(t * 5 + k * 1.7) * tailleCase * 0.04
+            rayon = int(tailleCase * (0.06 + 0.02 * k))
+            pygame.draw.ellipse(self.__screen, [int(c * (0.8 + 0.1 * k)) for c in terre],
+                                (centre[0] + dx - rayon, centre[1] + dy - rayon // 2, 2 * rayon, rayon))
+
     def dessinerListeEntite(self, listEntite: list[Entite]) -> None:
         for entite in listEntite:
             self.dessinerEntiter(entite)
@@ -398,7 +475,9 @@ class GameView:
         # (bien moins coûteux qu'une désaturation de l'écran entier)
         vie = joueur.health / joueur.healthMax
         delave = self.__postTraitement.forceDesaturation(vie)
-        self.__eclairage.commencer(self.__screen.get_size())
+        phenomene = (etat.get("phenomene") or (None, 1.0, 0.0))[0]
+        ambiance = {"luneDeSang": (38, 4, 6), "brume": (20, 21, 24)}.get(phenomene)
+        self.__eclairage.commencer(self.__screen.get_size(), ambiance)
 
         # Carte mentale : les cases déjà vues restent devinables
         memoire = etat.get("memoire")
@@ -468,6 +547,10 @@ class GameView:
                 self.__eclairage.ajouterMasquee(origine, polygone, lampe["portee"] * tailleCase,
                                                 desaturer(lampe["couleur"], delave), lampe["intensite"], config.exposantLampe)
 
+        # Monstres qui brillent (feux follets) : on les voit de loin, et ils éclairent autour d'eux
+        for position, rayon, couleur, intensite in etat.get("lueursMonstres", ()):
+            self.__eclairage.ajouterRadiale(self.convertirCoordNumVersEcran(position), rayon * tailleCase, couleur, intensite)
+
         # Lumières brèves : éclair du tir, impacts, morts de monstres
         for x, y, rayon, couleur, force in self.__effets.lumieres():
             centre = self.convertirCoordNumVersEcran((x, y))
@@ -482,9 +565,10 @@ class GameView:
         # Teinte froide quand on faiblit, voile rouge juste après un coup
         froid = round(delave * 8) / 8
         rouge = self.opaciteFonduRouge() / 255
-        self.__eclairage.teinter((int(255 * (1 - 0.15 * froid)),
-                                  int(255 * (1 - 0.1 * froid) * (1 - 0.8 * round(rouge * 8) / 8)),
-                                  int(255 * (1 - 0.8 * round(rouge * 8) / 8))))
+        teinte = {"luneDeSang": (1.0, 0.45, 0.42), "brume": (0.8, 0.84, 0.9)}.get(phenomene, (1.0, 1.0, 1.0))
+        self.__eclairage.teinter((int(255 * (1 - 0.15 * froid) * teinte[0]),
+                                  int(255 * (1 - 0.1 * froid) * (1 - 0.8 * round(rouge * 8) / 8) * teinte[1]),
+                                  int(255 * (1 - 0.8 * round(rouge * 8) / 8) * teinte[2])))
         tailleCarte = self.__eclairage.recupCarte().get_size()
         self.__eclairage.appliquer(self.__screen, self.__postTraitement.vignette(tailleCarte, vie),
                                    self.__postTraitement.pulsation(tailleCarte, vie, temps))
@@ -599,13 +683,22 @@ class GameView:
                 ajouterLueur(self.__screen, centre, tailleCase * 0.45, couleur, 0.35 + 0.25 * pulsation)
 
         # Monstres : flash blanc quand ils sont touchés, yeux qui brillent dans le noir
+        luneDeSang = (etat.get("phenomene") or (None,))[0] == "luneDeSang"
         for entite in listEntite:
-            if not isinstance(entite, Ennemi) or entite.estMort():
+            if not isinstance(entite, Ennemi) or entite.estMort() or entite.estCache() or entite.etat in ("deguise", "emergence"):
                 continue
             resultat = self.__rectImage(entite)
             if resultat is None:
                 continue
             image, rect = resultat
+            lueur = entite.lueur()
+            if lueur is not None:
+                # Feu follet : un cœur blanc dans une flamme bleue qui ondule
+                rayon, couleur, intensite = lueur
+                t = entite.recupTempsAnimation()
+                coeur = (rect.centerx + math.sin(t * 2.3) * rect.w * 0.05, rect.centery + math.sin(t * 3.1) * rect.h * 0.06)
+                ajouterLueur(self.__screen, coeur, tailleCase * 0.32 * rayon / config.rayonLumiereFeuFollet, couleur, intensite)
+                ajouterLueur(self.__screen, coeur, tailleCase * 0.1, (230, 245, 255), intensite)
             flash = self.__effets.flashEnnemi(entite)
             if flash > 0:
                 silhouette = self.__silhouetteBlanche(image)
@@ -618,7 +711,7 @@ class GameView:
                     point = (rect.centerx + math.cos(angle) * rect.w * 0.3, rect.top + math.sin(angle) * rect.h * 0.08)
                     ajouterLueur(self.__screen, point, rect.w * 0.12, (255, 240, 160), 0.8)
             distance = entite.getPosition().distance_to(joueur.getPosition())
-            porteeYeux = config.distanceYeux + (3 if entite.name == "Rodeur" else 0)  # on le sent avant de le voir
+            porteeYeux = config.distanceYeux + (3 if entite.name == "Rodeur" else 0) + (4 if luneDeSang else 0)  # on le sent avant de le voir
             if distance > porteeYeux:
                 continue
             # Les yeux s'éteignent de temps en temps (clignement) et pâlissent au loin
@@ -736,6 +829,32 @@ class GameView:
         self.__screen.blit(fond, position)
         self.__screen.blit(texte, texte.get_rect(center=position.center))
 
+    def __dessinerPhenomene(self, etat: dict) -> None:
+        """Bandeau en haut de l'écran pendant un phénomène : son nom et le temps qui reste"""
+        nom, progression, restant = etat.get("phenomene") or (None, 1.0, 0.0)
+        if not nom:
+            return
+        largeurEcran, hauteurEcran = self.__screen.get_size()
+        if self.__policeGrande is None or self.__policeGrande.get_height() != max(28, hauteurEcran // 14):
+            self.__policeGrande = pygame.font.SysFont(None, max(28, hauteurEcran // 14))
+        couleurs = {"panne": (200, 200, 220), "luneDeSang": (255, 60, 50), "vertige": (200, 120, 255),
+                    "brume": (170, 185, 200), "seisme": (230, 160, 80), "horde": (255, 80, 90), "aubaine": (240, 210, 110)}
+        couleur = couleurs.get(nom, (230, 220, 200))
+        ecoule = restant / max(1e-6, 1 - progression) * progression if progression < 1 else 0.0
+        opacite = max(0.0, min(1.0, ecoule / 0.3 + 0.2, restant / 0.5))
+        temps = etat.get("temps", 0.0)
+        texte = self.__policeGrande.render(config.titresPhenomenes.get(nom, nom.upper()), True, couleur)
+        texte.set_alpha(int(255 * opacite * (0.8 + 0.2 * math.sin(temps * 6))))
+        centre = (largeurEcran // 2 + (int(math.sin(temps * 40) * 3) if nom == "seisme" else 0), int(hauteurEcran * 0.09))
+        self.__screen.blit(texte, texte.get_rect(center=centre))
+        # Jauge du temps restant
+        largeur = int(largeurEcran * 0.22)
+        barre = pygame.Rect(0, 0, largeur, 4)
+        barre.center = (largeurEcran // 2, centre[1] + texte.get_height() // 2 + 8)
+        pygame.draw.rect(self.__screen, (40, 36, 34), barre)
+        barre.w = int(largeur * (1 - progression))
+        pygame.draw.rect(self.__screen, [int(c * opacite) for c in couleur], barre)
+
     def __dessinerMunitions(self, joueur: Player) -> None:
         """Barillet en bas à gauche : balles chargées, réserve et progression du rechargement"""
         self.__majBarreVie()
@@ -775,6 +894,10 @@ class GameView:
         temps = etat.get("temps", 0.0)
         player: Player = listEntite[0]
         tailleCase = self.__tailleRenduCase[0]
+        phenomene = (etat.get("phenomene") or (None,))[0]
+        if phenomene == "vertige":
+            # Le monde tangue
+            self.__position = self.__camera.recupPosition() + pygame.Vector2(math.sin(temps * 1.9) * 0.22, math.sin(temps * 1.3 + 1) * 0.16)
 
         if dessinerGrille:
             self.dessinerGrille()
@@ -790,12 +913,14 @@ class GameView:
             pygame.draw.polygon(self.__screen, (0, 255, 255), [self.convertirCoordNumVersEcran(p) for p in etat["polygoneLampe"]], 2)
 
         if dessinerOmbre:
-            self.__postTraitement.appliquer(self.__screen, player.health / player.healthMax, temps, self.__effets.aberration())
+            aberration = max(self.__effets.aberration(), 0.5 + 0.3 * math.sin(temps * 3) if phenomene == "vertige" else 0.0)
+            self.__postTraitement.appliquer(self.__screen, player.health / player.healthMax, temps, aberration)
         if dessinerBarreVie:
             self.dessinerBarreDeVie(player.health, player.healthMax)
             self.__dessinerMunitions(player)
             self.__dessinerPouvoirs(player)
             self.__dessinerMessage()
+            self.__dessinerPhenomene(etat)
 
     def changerScreen(self, screen: pygame.Surface) -> None:
         """Nouvelle surface d'affichage (fenêtre redimensionnée, plein écran)"""

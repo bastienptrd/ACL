@@ -15,6 +15,7 @@ from model.decor import genererDecor
 from model.maze import Maze
 from model.memoireCarte import MemoireCarte
 from model.objetsLances import ObjetLance
+from model.phenomenes import AUBAINE, HORDE, PANNE, SEISME, Phenomenes
 from model.visibilite import estBloquant, lancerRayon, polygoneVisibilite
 from moteur import evenements
 from moteur.evenements import BusEvenements
@@ -25,6 +26,8 @@ from view.gameView import GameView
 SOLO, HOTE, CLIENT = "solo", "hote", "client"
 # Actions déclenchées par un appui (les autres, comme se déplacer, durent tant que la touche est enfoncée)
 ACTIONS_PONCTUELLES = ("Tirer", "Recharger", "Flash", "Fusee", "Leurre")
+# Pendant le vertige, les directions sont inversées
+INVERSES = {"up": "down", "down": "up", "left": "right", "right": "left"}
 
 
 def tournerVers(direction: pygame.Vector2, cible: pygame.Vector2, angleMax: float) -> pygame.Vector2:
@@ -51,6 +54,9 @@ def conseilsRencontre() -> dict[str, str]:
         "Rodeur": "Quelque chose vous suit dans le noir... Ne laissez pas la lampe s'éteindre.",
         "Hurleur": "Le Hurleur crie quand on l'éclaire et ameute tout le labyrinthe. Abattez-le vite.",
         "Araignee": f"Des araignées ! Elles fuient la lumière des fusées ({nomTouche('Fusee')}).",
+        "Mimique": f"Une mimique ! Méfiez-vous des objets... Un flash ({nomTouche('Flash')}) les démasque.",
+        "Fouisseur": "Le sol remue... Quand il se fissure sous vos pieds, écartez-vous !",
+        "Feu follet": f"Le feu follet vole la lumière des lampes. Seul un flash ({nomTouche('Flash')}) le dissipe.",
     }
 
 
@@ -90,6 +96,9 @@ class GameController:
         self.__tempsAvantMessageSortie = 0.0
         self.__rencontres : set[str] = set()
         self.__contexte : ContexteIA = None
+        self.__phenomenes = Phenomenes()
+        self.__decor : dict = {"torches": []}
+        self.__mursOuverts : list[list[int]] = []  # murs abattus par les séismes (envoyés aux clients)
         self.entreesLocalesActives = True  # False pendant le menu d'une partie en réseau (le monde continue)
 
         # Client : ce qu'il faut envoyer à l'hôte
@@ -139,8 +148,11 @@ class GameController:
         self.__bruitsEnAttente = []
         self.entreesLocalesActives = True
 
+        self.__phenomenes = Phenomenes(self.__difficulte, self.__labyrinthe.recupGraine() * 13 + 5)
+        self.__mursOuverts = []
         self.__vue.changeGrille(grille)
-        self.__vue.changerDecor(genererDecor(grille, self.__labyrinthe.recupGraine(), self.__difficulte))
+        self.__decor = genererDecor(grille, self.__labyrinthe.recupGraine(), self.__difficulte)
+        self.__vue.changerDecor(self.__decor)
         self.__vue.definirJoueurLocal(self.__player)
         sons.joueurLocal = self.__player
         self.__vue.placerCamera(self.__player.getPosition())
@@ -285,6 +297,12 @@ class GameController:
     def recupTempsPartie(self) -> float:
         return self.__horloge.maintenant()
 
+    def recupPhenomenes(self) -> Phenomenes:
+        return self.__phenomenes
+
+    def recupMursOuverts(self) -> list:
+        return self.__mursOuverts
+
     def recupMemoire(self) -> MemoireCarte:
         return self.__memoire
 
@@ -301,11 +319,16 @@ class GameController:
             if joueur.estMort():
                 continue
             lampes.append({"position": joueur.getPosition(), "polygone": self.__polygonesLampes.get(index, []),
-                           "intensite": joueur.lampe.intensite(), "portee": joueur.porteeLampe(),
+                           "intensite": joueur.lampe.intensite(), "portee": self.__porteeLampe(joueur),
                            "couleur": config.couleursLampes[index % len(config.couleursLampes)]})
+        lueurs = []
+        for ennemi in self.__listEnnemi:
+            lueur = ennemi.lueur() if not ennemi.estMort() else None
+            if lueur is not None:
+                lueurs.append((ennemi.getPosition(), *lueur))
         return {"polygoneLampe": self.recupPolygoneLampe(),
                 "intensiteLampe": self.__player.lampe.intensite(),
-                "porteeLampe": self.__player.porteeLampe(),
+                "porteeLampe": self.__porteeLampe(self.__player),
                 "lampes": lampes,
                 "joueurs": self.__joueurs if len(self.__joueurs) > 1 else [],
                 "indexLocal": self.__indexLocal,
@@ -313,6 +336,8 @@ class GameController:
                 "objets": self.__objets,
                 "items": self.__listItems,
                 "sortieOuverte": self.__player.aCle,
+                "phenomene": (self.__phenomenes.actif(), self.__phenomenes.progression(), self.__phenomenes.restant()),
+                "lueursMonstres": lueurs,
                 "temps": self.__horloge.maintenant()}
 
     def recupStatistiques(self) -> dict:
@@ -346,10 +371,13 @@ class GameController:
         if intensite > config.intensiteLampeCoupee:
             self.__polygonesLampes[index] = polygoneVisibilite(self.__labyrinthe.grille, position, joueur.angleVue(),
                                                                config.largeurLampe, config.nombreRayonsLampe,
-                                                               joueur.porteeLampe(), config.penetrationLumiereMur, casesVues)
+                                                               self.__porteeLampe(joueur), config.penetrationLumiereMur, casesVues)
         else:
             self.__polygonesLampes[index] = []
         self.__memoire.marquer(casesVues)
+
+    def __porteeLampe(self, joueur: Player) -> float:
+        return joueur.porteeLampe() * self.__phenomenes.facteurPortee()
 
     def faireDuBruit(self, position: pygame.Vector2, rayon: float, visible: bool = True) -> None:
         """Les monstres qui écoutent entendent ce bruit pendant un court instant"""
@@ -393,6 +421,12 @@ class GameController:
 
     def __deplacerAvecCollision(self, ennemi: Ennemi, vitesse: pygame.Vector2, facteur: float, dt) -> None:
         """Déplace un monstre axe par axe : il glisse le long des murs au lieu de s'y bloquer"""
+        if ennemi.traverseMurs():
+            # Sous terre ou immatériel : il passe à travers les murs, sans sortir du labyrinthe
+            tailleX, tailleY = len(self.__labyrinthe.grille), len(self.__labyrinthe.grille[0])
+            position = ennemi.getPosition() + vitesse * facteur * dt
+            ennemi.setPosition(pygame.Vector2(min(max(position.x, 0.5), tailleX - 0.5), min(max(position.y, 0.5), tailleY - 0.5)))
+            return
         for axe in (pygame.Vector2(vitesse.x, 0), pygame.Vector2(0, vitesse.y)):
             anciennePosition = ennemi.getPosition()
             ennemi.setPosition(anciennePosition + axe * facteur * dt)
@@ -411,6 +445,8 @@ class GameController:
         touches = pygame.key.get_pressed()
         mouvements = [("Haut", "up", (0, -1)), ("Bas", "down", (0, 1)), ("Gauche", "left", (-1, 0)), ("Droite", "right", (1, 0))]
         actives = [(direction, vecteur) for action, direction, vecteur in mouvements if touches[config.touches[action]]]
+        if self.__phenomenes.commandesInversees():
+            actives = [(INVERSES[direction], (-vecteur[0], -vecteur[1])) for direction, vecteur in actives]
 
         demande = pygame.Vector2()
         for _, vecteur in actives:
@@ -510,7 +546,12 @@ class GameController:
         self.__bus.publier(evenements.FLASH, joueur=joueur, position=position)
         self.faireDuBruit(position, config.bruitFlash)
         for ennemi in self.__listEnnemi:
-            if ennemi.estMort() or ennemi.getPosition().distance_to(position) > config.porteeFlash:
+            if ennemi.estMort() or ennemi.estCache() or ennemi.getPosition().distance_to(position) > config.porteeFlash:
+                continue
+            if isinstance(ennemi, FeuFollet):
+                # Le flash dissipe le feu follet : la lumière qu'il avait volée revient au joueur
+                joueur.opacite = min(config.opaciteMax, joueur.opacite + ennemi.lumiereVolee * config.opaciteMax)
+                self.__blesser(joueur, ennemi, ennemi.health)
                 continue
             if not self.__enLigneDeVue(position, ennemi.getPosition()):
                 continue
@@ -561,6 +602,11 @@ class GameController:
 
             if event.key == pygame.K_ESCAPE:
                 return "pause"
+            if config.debug and event.key == config.touchePhenomeneDebug and self.__mode != CLIENT:
+                # Mode test : déclenche le phénomène suivant tout de suite
+                noms = list(config.dureesPhenomenes)
+                actif = self.__phenomenes.actif()
+                self.declencherPhenomene(noms[(noms.index(actif) + 1) % len(noms)] if actif in noms else noms[0])
             if event.key == config.combinaisonToucheDebug[config.toucheValiderDebug]:
                 if config.toucheValiderDebug + 1 == len(config.combinaisonToucheDebug):
                     config.debug = not config.debug
@@ -611,7 +657,9 @@ class GameController:
 
             direction, vitesse = ennemi.decider(contexte, dt)
             if vitesse > 0 and direction.length_squared() > 0:
-                self.__deplacerAvecCollision(ennemi, direction, vitesse, dt)
+                self.__deplacerAvecCollision(ennemi, direction, vitesse * self.__phenomenes.facteurVitesseMonstres(), dt)
+            for signal in ennemi.consommerSignaux():
+                self.__bus.publier(evenements.SIGNAL_MONSTRE, ennemi=ennemi, signal=signal)
 
             distanceLocale = ennemi.getPosition().distance_to(self.__player.getPosition())
             if ennemi.etat in (TRAQUE, CHARGE) and distanceLocale < 6:
@@ -627,6 +675,9 @@ class GameController:
                     continue
                 contexte.joueur, contexte.lampeEteinte = joueur, joueur.lampe.estCoupee()
                 if ennemi.attaqueAutorisee(contexte) and ennemi.attaque(joueur):
+                    if isinstance(ennemi, FeuFollet):
+                        self.__bus.publier(evenements.LAMPE_VOLEE, joueur=joueur, ennemi=ennemi)
+                        continue
                     self.__bus.publier(evenements.JOUEUR_BLESSE, joueur=joueur, source=ennemi)
                     if joueur.estMort() and len(self.__joueurs) > 1:
                         numero = self.__joueurs.index(joueur) + 1
@@ -635,16 +686,107 @@ class GameController:
 
             # Première rencontre avec ce type de monstre : un conseil, une seule fois par partie
             proche = min((ennemi.getPosition().distance_to(j.getPosition()) for j in vivants), default=99)
-            if ennemi.name not in self.__rencontres and proche < 4.5 and (proche < 1.5 or self.eclaire(ennemi.getPosition())):
+            visible = not ennemi.estCache() and not ennemi.estSilencieux()
+            if ennemi.name not in self.__rencontres and visible and proche < 4.5 and (
+                    proche < 1.5 or ennemi.lueur() is not None or self.eclaire(ennemi.getPosition())):
                 self.__rencontres.add(ennemi.name)
                 conseils = conseils or conseilsRencontre()
                 if ennemi.name in conseils:
                     self.__bus.publier(evenements.MESSAGE, texte=conseils[ennemi.name])
 
             for bullet in self.__bulletList[:]:
-                if not ennemi.estMort() and bullet.toucheEnnemi(ennemi):
+                if not ennemi.estMort() and ennemi.estTouchable() and bullet.toucheEnnemi(ennemi):
                     self.__bulletList.remove(bullet)
                     self.__blesser(self.__plusProche(bullet.getPosition()) or self.__player, ennemi, config.bullet_damage)
+
+    # region Phénomènes
+    def declencherPhenomene(self, nom: str) -> None:
+        """Déclenche un phénomène tout de suite (tests, mode debug)"""
+        self.__phenomenes.declencher(nom)
+        self.__declencherPhenomene(nom)
+
+    def __declencherPhenomene(self, nom: str) -> None:
+        self.__bus.publier(evenements.PHENOMENE, phenomene=nom)
+        self.__bus.publier(evenements.MESSAGE, texte=config.messagesPhenomenes[nom])
+        if nom == PANNE:
+            for joueur in self.__joueurs:
+                joueur.lampe.forcerCoupure(config.dureesPhenomenes[PANNE])
+        elif nom == SEISME:
+            self.__seisme()
+        elif nom == HORDE:
+            self.__eclosion()
+        elif nom == AUBAINE:
+            self.__aubaine()
+
+    def __aleatoire(self) -> random.Random:
+        return random.Random(self.__labyrinthe.recupGraine() * 101 + int(self.__horloge.maintenant() * 1000))
+
+    def __casesAutourDesJoueurs(self, minimum: int, maximum: int) -> list[tuple[int, int]]:
+        """Cases vides à une distance de marche entre minimum et maximum d'un des joueurs vivants"""
+        grille = self.__labyrinthe.grille
+        cases = set()
+        for joueur in self.__vivants():
+            champ = self.__cartes.depuis(case(joueur.getPosition()))
+            cases |= {(x, y) for x in range(len(grille)) for y in range(len(grille[0]))
+                      if minimum <= champ[x][y] <= maximum and grille[x][y] == config.caseVide}
+        return sorted(cases)
+
+    def __seisme(self) -> None:
+        """Des murs s'effondrent près des joueurs : de nouveaux passages s'ouvrent"""
+        grille = self.__labyrinthe.grille
+        tailleX, tailleY = len(grille), len(grille[0])
+        torches = {tuple(torche["mur"]) for torche in self.__decor.get("torches", [])}
+        positions = [joueur.getPosition() for joueur in self.__vivants()]
+        candidats = []
+        for i in range(1, tailleX - 1):
+            for j in range(1, tailleY - 1):
+                if grille[i][j] != config.caseMur or (i, j) in torches:
+                    continue
+                horizontal = not estBloquant(grille[i - 1][j]) and not estBloquant(grille[i + 1][j])
+                vertical = not estBloquant(grille[i][j - 1]) and not estBloquant(grille[i][j + 1])
+                if (horizontal or vertical) and any(p.distance_to((i + 0.5, j + 0.5)) < 7 for p in positions):
+                    candidats.append((i, j))
+        aleatoire = self.__aleatoire()
+        aleatoire.shuffle(candidats)
+        for i, j in candidats[:aleatoire.randint(*config.mursSeisme)]:
+            self.__abattreMur(i, j)
+        self.__actualiserMurs()
+
+    def __abattreMur(self, i: int, j: int) -> None:
+        self.__labyrinthe.grille[i][j] = config.caseVide
+        self.__mursOuverts.append([i, j])
+        self.__bus.publier(evenements.MUR_EFFONDRE, position=pygame.Vector2(i + 0.5, j + 0.5))
+
+    def __actualiserMurs(self) -> None:
+        """Le labyrinthe a changé : collisions, chemins des monstres et affichage sont recalculés"""
+        self.__collision.murs_depuis_grille(self.__labyrinthe.grille, config.tailleCaseRendu)
+        self.__cartes = CartesDistances(self.__labyrinthe.grille)
+        self.__contexte = self.__creerContexte()
+        self.__vue.actualiserGrille()
+
+    def __eclosion(self) -> None:
+        """Un nid d'araignées éclot, pas trop loin des joueurs"""
+        cases = self.__casesAutourDesJoueurs(6, 12) or self.__casesAutourDesJoueurs(3, 99)
+        if not cases:
+            return
+        x, y = self.__aleatoire().choice(cases)
+        for k in range(config.araigneesParNid):
+            angle = k * math.tau / config.araigneesParNid
+            position = pygame.Vector2(x + 0.5 + 0.2 * math.cos(angle), y + 0.5 + 0.2 * math.sin(angle))
+            self.__descriptionMonstres.append(["Araignee", position.x, position.y])
+            self.__listEnnemi.append(Araignee(position))
+
+    def __aubaine(self) -> None:
+        """Quelques objets utiles apparaissent dans les environs"""
+        cases = self.__casesAutourDesJoueurs(3, 10)
+        aleatoire = self.__aleatoire()
+        aleatoire.shuffle(cases)
+        types = [TypeItem.PILE, TypeItem.MUNITION, TypeItem.BANDAGE, TypeItem.FUSEE, TypeItem.LEURRE]
+        for x, y in cases[:config.objetsAubaine]:
+            item = Items(aleatoire.choice(types), pygame.Vector2(x + 0.5, y + 0.5))
+            item.id = self.__nouvelId()
+            self.__listItems.append(item)
+    # endregion
 
     def updateJeu(self, dt) -> str:
         """
@@ -662,6 +804,10 @@ class GameController:
                 self.__bus.publier(evenements.RECHARGE_FIN, joueur=joueur)
             joueur.mettreAJourPouvoirs(dt)
             joueur.mettreAJourOpacite(dt)
+
+        nouveau = self.__phenomenes.mettreAJour(dt)
+        if nouveau is not None:
+            self.__declencherPhenomene(nouveau)
 
         self.__orienterLampe(dt)
         mouvement = self.__player_mouvement(dt)
@@ -733,7 +879,8 @@ class GameController:
             position = ennemi.getPosition()
             ennemis.append([arrondi(position.x), arrondi(position.y), ennemi.health, ennemi.etat,
                             arrondi(ennemi.tempsEtourdi), arrondi(ennemi.recupTempsAnimation()),
-                            arrondi(getattr(ennemi, "tempsPreparation", 0.0))])
+                            arrondi(getattr(ennemi, "tempsPreparation", getattr(ennemi, "tempsPhase", 0.0))),
+                            nomType(ennemi), arrondi(getattr(ennemi, "lumiereVolee", 0.0))])
         return {"t": "etat", "temps": arrondi(self.__horloge.maintenant()), "j": joueurs, "e": ennemis,
                 "i": [[item.id, item.typeItem.value, arrondi(item.getPosition().x), arrondi(item.getPosition().y),
                        arrondi(item.progression())] for item in self.__listItems],
@@ -741,7 +888,9 @@ class GameController:
                       for b in self.__bulletList],
                 "o": [[objet.id, objet.type, arrondi(objet.position.x), arrondi(objet.position.y), arrondi(objet.tempsRestant)]
                       for objet in self.__objets],
-                "cle": self.__player.aCle, "stats": self.recupStatistiques()}
+                "cle": self.__player.aCle, "stats": self.recupStatistiques(),
+                "ph": [self.__phenomenes.actif(), arrondi(self.__phenomenes.restant()), self.__phenomenes.duree()],
+                "murs": self.__mursOuverts}
 
     def recevoirJoueurDistant(self, index: int, message: dict) -> None:
         """Mouvements, bruits et actions envoyés par le client qui contrôle le joueur index"""
@@ -789,12 +938,29 @@ class GameController:
             joueur.definirTempsRecharge(tempsRecharge)
             joueur.aCle = etat["cle"]
 
-        for ennemi, (x, y, vie, etatIA, etourdi, tempsAnimation, preparation) in zip(self.__listEnnemi, etat["e"]):
+        for index, (x, y, vie, etatIA, etourdi, tempsAnimation, preparation, nom, lumiereVolee) in enumerate(etat["e"]):
+            if index >= len(self.__listEnnemi):
+                # Monstre apparu en cours de partie chez l'hôte (éclosion)
+                self.__listEnnemi.append(TYPES_MONSTRES[nom](pygame.Vector2(x, y)))
+            ennemi = self.__listEnnemi[index]
             ennemi.setPosition(pygame.Vector2(x, y))
             ennemi.health, ennemi.etat, ennemi.tempsEtourdi = vie, etatIA, etourdi
             ennemi.definirTempsAnimation(tempsAnimation)
             if isinstance(ennemi, Hurleur):
                 ennemi.tempsPreparation = preparation
+            elif isinstance(ennemi, Fouisseur):
+                ennemi.tempsPhase = preparation
+            elif isinstance(ennemi, FeuFollet):
+                ennemi.lumiereVolee = lumiereVolee
+
+        nom, restant, duree = etat.get("ph", [None, 0, 0])
+        self.__phenomenes.definir(nom, restant, duree)
+        murs = etat.get("murs", [])
+        if len(murs) > len(self.__mursOuverts):
+            for i, j in murs[len(self.__mursOuverts):]:
+                self.__labyrinthe.grille[i][j] = config.caseVide
+                self.__mursOuverts.append([i, j])
+            self.__actualiserMurs()
 
         items = {item.id: item for item in self.__listItems}
         nouveaux = []

@@ -115,8 +115,70 @@ def synthetiser() -> dict:
             clic = (t * 23) % 1 < 0.04  # cliquetis de pattes
             yield alea.uniform(-1, 1) * (0.6 if clic else 0.03)
 
+    def mimique():
+        n = duree(1.2)
+        for i in range(n):
+            t = i / frequence
+            claquement = (t * 3.3) % 1 < 0.06  # mâchoire qui claque
+            yield (alea.uniform(-1, 1) * 0.5 + math.sin(t * math.tau * 70) * 0.4) * (1.0 if claquement else 0.04)
+
+    def fouisseur():
+        n = duree(2.0)
+        precedent = 0.0
+        for i in range(n):
+            t = i / frequence
+            precedent = precedent * 0.995 + alea.uniform(-1, 1) * 0.005  # grondement de terre
+            yield precedent * 14 * (0.7 + 0.3 * math.sin(t * 9)) * min(1.0, t * 4) * min(1.0, (2 - t) * 4)
+
+    def feuFollet():
+        n = duree(2.0)
+        for i in range(n):
+            t = i / frequence
+            note = 880 * (1 + 0.5 * (int(t * 3) % 3) / 3)
+            yield math.sin(t * math.tau * note) * 0.12 * (0.5 + 0.5 * math.sin(t * math.tau * 1.5)) * min(1.0, t * 4) * min(1.0, (2 - t) * 4)
+
+    def devoilee():
+        n = duree(0.8)
+        phase = 0.0
+        for i in range(n):
+            t = i / frequence
+            phase += (900 - 700 * t / 0.8) / frequence
+            yield ((2 * (phase % 1) - 1) * 0.5 + alea.uniform(-1, 1) * 0.4) * math.exp(-3 * t)
+
+    def surgi():
+        n = duree(1.0)
+        precedent = 0.0
+        for i in range(n):
+            t = i / frequence
+            precedent = precedent * 0.9 + alea.uniform(-1, 1) * 0.1
+            yield (precedent * 5 + math.sin(t * math.tau * 55) * 0.5) * math.exp(-3.5 * t)
+
+    def volLumiere():
+        n = duree(0.9)
+        for i in range(n):
+            t = i / frequence
+            yield math.sin(t * math.tau * (1600 - 1300 * t / 0.9)) * 0.3 * (1 - t / 0.9)
+
+    def phenomene():
+        n = duree(2.4)
+        for i in range(n):
+            t = i / frequence
+            # Gong grave et dissonant
+            yield (math.sin(t * math.tau * 65) * 0.5 + math.sin(t * math.tau * 69.5) * 0.4
+                   + math.sin(t * math.tau * 131) * 0.15) * math.exp(-1.4 * t) * min(1.0, t * 30)
+
+    def seisme():
+        n = duree(2.5)
+        precedent = 0.0
+        for i in range(n):
+            t = i / frequence
+            precedent = precedent * 0.985 + alea.uniform(-1, 1) * 0.015
+            yield precedent * 18 * min(1.0, t * 3) * min(1.0, (2.5 - t) * 2)
+
     fabriques = {"flash": flash, "fusee": fusee, "cri": cri, "cle": cle, "verrou": verrou,
-                 "Rodeur": rodeur, "Hurleur": hurleur, "Araignee": araignee}
+                 "Rodeur": rodeur, "Hurleur": hurleur, "Araignee": araignee, "Mimique": mimique,
+                 "Fouisseur": fouisseur, "Feu follet": feuFollet, "devoilee": devoilee, "surgi": surgi,
+                 "volLumiere": volLumiere, "phenomene": phenomene, "seisme": seisme}
     resultat = {}
     for nom, fabrique in fabriques.items():
         son = __creerSon(list(fabrique()))
@@ -137,6 +199,14 @@ def __surLeurreJoue(joueur, position, **_) -> None:
         ecart = position - joueur.getPosition()
         volume = max(0.15, 1 - ecart.length() / 10)
         jouer(nom, volume, ecart.x / ecart.length() if ecart.length() > 0.1 else 0)
+
+
+def __surSignalMonstre(ennemi, signal, **_) -> None:
+    if joueurLocal is None or signal not in ("devoilee", "surgi"):
+        return
+    distance = joueurLocal.getPosition().distance_to(ennemi.getPosition())
+    if distance < 8:
+        jouer("devoilee" if signal == "devoilee" else "surgi", max(0.2, 1 - distance / 8), cote(joueurLocal, ennemi))
 
 
 def couperTout() -> None:
@@ -173,6 +243,9 @@ def abonner(bus) -> None:
     bus.abonner(evenements.JOUEUR_BLESSE, lambda joueur, source, **_: jouer("degat", 1, cote(joueur, source)))
     bus.abonner(evenements.ENNEMI_TOUCHE, lambda joueur, ennemi, **_: jouer("monstre_touche", 1, cote(joueur, ennemi)))
     bus.abonner(evenements.ENNEMI_MORT, lambda joueur, ennemi, **_: jouer("monstre_mort", 1, cote(joueur, ennemi)))
+    bus.abonner(evenements.SIGNAL_MONSTRE, __surSignalMonstre)
+    bus.abonner(evenements.LAMPE_VOLEE, lambda joueur, ennemi, **_: jouer("volLumiere", 1, cote(joueur, ennemi)))
+    bus.abonner(evenements.PHENOMENE, lambda phenomene, **_: jouer("seisme" if phenomene == "seisme" else "phenomene"))
     bus.abonner(evenements.DEFAITE, lambda **_: jouer("mort"))
     bus.abonner(evenements.VICTOIRE, lambda **_: jouer("victoire"))
 
@@ -239,7 +312,7 @@ def jouerSonsJeu(joueur, ennemis : list, fin, dt : float) -> None:
     if cible and cible.estMort():
         monstre.stop()
     if not monstre.get_busy():
-        vivants = [ennemi for ennemi in ennemis if not ennemi.estMort()]
+        vivants = [ennemi for ennemi in ennemis if not ennemi.estMort() and not ennemi.estSilencieux()]
         cible = min(vivants, key=lambda ennemi: ennemi.getPosition().distance_to(joueur.getPosition()), default=None)
     if cible:
         localiser(CANAL_MONSTRE, cible.name, joueur, cible)

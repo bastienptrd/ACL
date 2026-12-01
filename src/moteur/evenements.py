@@ -24,6 +24,10 @@ SORTIE_OUVERTE = "sortieOuverte"
 BRUIT = "bruit"
 MESSAGE = "message"
 JOUEUR_TOMBE = "joueurTombe"
+SIGNAL_MONSTRE = "signalMonstre"  # mimique dévoilée, fouisseur qui émerge, surgit ou replonge
+LAMPE_VOLEE = "lampeVolee"
+PHENOMENE = "phenomene"
+MUR_EFFONDRE = "murEffondre"
 
 
 class BusEvenements:

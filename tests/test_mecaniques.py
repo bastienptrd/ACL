@@ -298,7 +298,8 @@ class TestPartieEtendue(AvecAffichage):
         attendus = sum(composition.values()) + composition["Araignee"] * (config.araigneesParNid - 1)
         self.assertEqual(len(self.jeu.recupEnnemis()), attendus)
         noms = {ennemi.name for ennemi in self.jeu.recupEnnemis()}
-        self.assertEqual(noms, {"Fantome", "Monstre vert", "Rodeur", "Hurleur", "Araignee"})
+        self.assertEqual(noms, {"Fantome", "Monstre vert", "Rodeur", "Hurleur", "Araignee", "Mimique", "Fouisseur",
+                                "Feu follet"})
 
     def test_monstres_loin_du_depart(self):
         champ = champDistances(self.jeu.recupLabyrinthe().grille, self.jeu.recupLabyrinthe().recupDebut())
