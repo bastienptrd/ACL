@@ -1,0 +1,178 @@
+import math
+import random
+
+import pygame
+
+import config
+from moteur import evenements
+from view.particules import SystemeParticules
+
+# Couleurs des fluides des monstres : ectoplasme lumineux pour le fantôme, bave verte pour le monstre vert
+COULEURS_FLUIDES = {"Fantome": ((255, 170, 60), True), "Monstre vert": ((70, 150, 40), False)}
+
+
+class Effets:
+    """
+    Réactions visuelles aux événements du jeu : éclair du tir, douilles, étincelles,
+    giclées des monstres, flash blanc sur un monstre touché, poussière dans le faisceau.
+    """
+
+    def __init__(self, graine: int = None) -> None:
+        self.particules = SystemeParticules(config.maxParticules)
+        self.__aleatoire = random.Random(graine)
+        self.__flashs = []  # lumières brèves : [x, y, rayon, couleur, tempsRestant, duree]
+        self.__flashEnnemis: dict[int, float] = {}
+        self.__taches = []  # taches laissées au sol par les monstres morts : (x, y, couleur, rayon)
+        self.__aberration = 0.0
+        self.__poussiereEnAttente = 0.0
+        self.__ondes = []  # ondes de bruit : [x, y, rayonMax, temps]
+        self.joueurLocal = None  # seuls ses coups brouillent l'image
+        self.__etincellesEnAttente = 0.0
+
+    def abonner(self, bus) -> None:
+        bus.abonner(evenements.TIR, self.__surTir)
+        bus.abonner(evenements.IMPACT_MUR, self.__surImpact)
+        bus.abonner(evenements.ENNEMI_TOUCHE, self.__surEnnemiTouche)
+        bus.abonner(evenements.ENNEMI_MORT, self.__surEnnemiMort)
+        bus.abonner(evenements.JOUEUR_BLESSE, self.__surJoueurBlesse)
+        bus.abonner(evenements.BRUIT, self.__surBruit)
+        bus.abonner(evenements.FLASH, self.__surFlash)
+        bus.abonner(evenements.CRI, self.__surCri)
+        bus.abonner(evenements.SORTIE_OUVERTE, self.__surSortieOuverte)
+
+    def reinitialiser(self) -> None:
+        self.particules.vider()
+        self.__flashs = []
+        self.__flashEnnemis = {}
+        self.__taches = []
+        self.__aberration = 0.0
+        self.__ondes = []
+
+    # region Événements
+    def __gerbe(self, x, y, nombre, vitesse, vie, taille, couleur, emissive, angle=None, ouverture=math.tau,
+                frottement=4.0, gravite=0.0) -> None:
+        for _ in range(nombre):
+            a = (angle if angle is not None else 0) + self.__aleatoire.uniform(-ouverture / 2, ouverture / 2)
+            v = vitesse * self.__aleatoire.uniform(0.35, 1.0)
+            self.particules.emettre(x, y, math.cos(a) * v, math.sin(a) * v, vie * self.__aleatoire.uniform(0.6, 1.2),
+                                    taille * self.__aleatoire.uniform(0.7, 1.3), couleur, emissive, frottement, gravite)
+
+    def __surTir(self, joueur, direction, **_) -> None:
+        direction = pygame.Vector2(direction)
+        bouche = joueur.getPosition() + direction * 0.22
+        self.__flashs.append([bouche.x, bouche.y, config.rayonFlashTir, config.couleurFlashTir, config.dureeFlashTir, config.dureeFlashTir])
+        angle = math.atan2(direction.y, direction.x)
+        self.__gerbe(bouche.x, bouche.y, 7, 3.5, 0.12, 0.025, (255, 210, 120), True, angle, 0.7, 10)
+        # Douille éjectée sur le côté
+        cote = direction.rotate(90 if self.__aleatoire.random() < 0.5 else -90)
+        self.particules.emettre(bouche.x, bouche.y, cote.x * 1.6, cote.y * 1.6 - 0.4, 0.9, 0.03, (200, 160, 60),
+                                False, 5.0, 2.0)
+
+    def __surImpact(self, position, **_) -> None:
+        self.__gerbe(position.x, position.y, 12, 2.8, 0.25, 0.02, (255, 190, 90), True, frottement=6, gravite=1.5)
+        self.__flashs.append([position.x, position.y, 0.9, (255, 170, 80), 0.05, 0.05])
+
+    def __surEnnemiTouche(self, ennemi, **_) -> None:
+        self.__flashEnnemis[id(ennemi)] = config.dureeFlashEnnemi
+        couleur, emissive = COULEURS_FLUIDES.get(ennemi.name, ((150, 150, 150), False))
+        position = ennemi.getPosition()
+        self.__gerbe(position.x, position.y, 10, 1.8, 0.45, 0.03, couleur, emissive, frottement=5, gravite=1.2)
+
+    def __surEnnemiMort(self, ennemi, **_) -> None:
+        couleur, emissive = COULEURS_FLUIDES.get(ennemi.name, ((150, 150, 150), False))
+        position = ennemi.getPosition()
+        self.__gerbe(position.x, position.y, 45, 2.6, 0.9, 0.035, couleur, emissive, frottement=4, gravite=0.8)
+        self.__flashs.append([position.x, position.y, 1.4, couleur if emissive else (120, 200, 90), 0.25, 0.25])
+        couleurTache = tuple(c // 3 for c in couleur)
+        self.__taches.append((position.x, position.y, couleurTache, self.__aleatoire.uniform(0.18, 0.26)))
+        self.__taches = self.__taches[-40:]
+
+    def __surBruit(self, position, rayon, **_) -> None:
+        self.__ondes.append([position.x, position.y, min(rayon, 8), 0.0])
+
+    def __surFlash(self, position, **_) -> None:
+        self.__flashs.append([position.x, position.y, config.porteeFlash, (230, 240, 255), config.dureeFlashEcran, config.dureeFlashEcran])
+        self.__gerbe(position.x, position.y, 40, 5, 0.35, 0.02, (220, 235, 255), True, frottement=6)
+
+    def __surCri(self, ennemi, **_) -> None:
+        position = ennemi.getPosition()
+        self.__gerbe(position.x, position.y, 30, 3.5, 0.6, 0.03, (255, 60, 40), True, frottement=3)
+        self.__ondes.append([position.x, position.y, 8, 0.0])
+        self.__ondes.append([position.x, position.y, 5, -0.2])
+
+    def __surSortieOuverte(self, joueur, **_) -> None:
+        position = joueur.getPosition()
+        self.__gerbe(position.x, position.y, 30, 2.5, 0.8, 0.025, config.couleurCle, True, frottement=3)
+
+    def emettreFusees(self, dt: float, objets) -> None:
+        """Étincelles qui jaillissent des fusées allumées"""
+        fusees = [objet for objet in objets if objet.type == "fusee" and objet.estActif()]
+        if not fusees:
+            return
+        self.__etincellesEnAttente += dt * 30 * len(fusees)
+        while self.__etincellesEnAttente >= 1:
+            self.__etincellesEnAttente -= 1
+            fusee = self.__aleatoire.choice(fusees)
+            self.__gerbe(fusee.position.x, fusee.position.y, 1, 1.2, 0.35, 0.018, (255, 170, 110), True,
+                         -math.pi / 2, 2.2, frottement=2, gravite=2.5)
+
+    def ondes(self) -> list[tuple]:
+        """Ondes de bruit en cours : (x, y, rayon actuel, force entre 0 et 1)"""
+        resultat = []
+        for x, y, rayonMax, temps in self.__ondes:
+            if temps < 0:
+                continue
+            progression = temps / 0.6
+            resultat.append((x, y, rayonMax * progression, 1 - progression))
+        return resultat
+
+    def __surJoueurBlesse(self, joueur, **_) -> None:
+        position = joueur.getPosition()
+        self.__gerbe(position.x, position.y, 14, 1.6, 0.5, 0.025, (140, 10, 10), False, frottement=5, gravite=1.5)
+        if self.joueurLocal is None or joueur is self.joueurLocal:
+            self.__aberration = config.dureeAberration
+    # endregion
+
+    def mettreAJour(self, dt: float) -> None:
+        self.particules.mettreAJour(dt)
+        for flash in self.__flashs:
+            flash[4] -= dt
+        self.__flashs = [flash for flash in self.__flashs if flash[4] > 0]
+        for cle in list(self.__flashEnnemis):
+            self.__flashEnnemis[cle] -= dt
+            if self.__flashEnnemis[cle] <= 0:
+                del self.__flashEnnemis[cle]
+        self.__aberration = max(0.0, self.__aberration - dt)
+        for onde in self.__ondes:
+            onde[3] += dt
+        self.__ondes = [onde for onde in self.__ondes if onde[3] < 0.6]
+
+    def emettrePoussiere(self, dt: float, polygoneLampe: list, intensite: float) -> None:
+        """Poussière qui flotte dans le faisceau (visible seulement dans la lumière)"""
+        if len(polygoneLampe) < 3 or intensite <= 0.1:
+            return
+        self.__poussiereEnAttente += dt * config.poussieresParSeconde
+        origineX, origineY = polygoneLampe[0]
+        while self.__poussiereEnAttente >= 1:
+            self.__poussiereEnAttente -= 1
+            pointX, pointY = self.__aleatoire.choice(polygoneLampe[1:])
+            t = self.__aleatoire.uniform(0.15, 0.95)
+            self.particules.emettre(origineX + (pointX - origineX) * t, origineY + (pointY - origineY) * t,
+                                    self.__aleatoire.uniform(-0.05, 0.05), self.__aleatoire.uniform(-0.06, 0.02),
+                                    self.__aleatoire.uniform(1.5, 3.0), 0.012, (235, 225, 200), False)
+
+    # region Accesseurs pour le rendu
+    def lumieres(self) -> list[tuple]:
+        """Lumières brèves actives : (x, y, rayon, couleur, intensité)"""
+        return [(x, y, rayon, couleur, temps / duree) for x, y, rayon, couleur, temps, duree in self.__flashs]
+
+    def flashEnnemi(self, ennemi) -> float:
+        """Entre 0 et 1 : force du flash blanc sur un monstre qui vient d'être touché"""
+        return max(0.0, self.__flashEnnemis.get(id(ennemi), 0.0) / config.dureeFlashEnnemi)
+
+    def aberration(self) -> float:
+        return self.__aberration / config.dureeAberration if config.dureeAberration > 0 else 0.0
+
+    def recupTaches(self) -> list[tuple]:
+        return self.__taches
+    # endregion

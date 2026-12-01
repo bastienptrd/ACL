@@ -162,6 +162,28 @@ class Maze:
             self.__casesApparitionEnnemi.append((caseI, caseJ))
             self.grille[caseI][caseJ] = config.caseApparitionEnnemi
 
+    def ouvrirBoucles(self, nombre: int = 1) -> int:
+        """
+        Abat des murs qui séparent deux couloirs : le labyrinthe a alors des boucles
+        et on peut semer un monstre au lieu de finir coincé dans un cul-de-sac.
+        :return: nombre de murs abattus
+        """
+        candidats = []
+        for i in range(1, self.__tailleX - 1):
+            for j in range(1, self.__tailleY - 1):
+                if self.grille[i][j] != config.caseMur:
+                    continue
+                horizontal = self.grille[i - 1][j] != config.caseMur and self.grille[i + 1][j] != config.caseMur \
+                    and self.grille[i][j - 1] == config.caseMur and self.grille[i][j + 1] == config.caseMur
+                vertical = self.grille[i][j - 1] != config.caseMur and self.grille[i][j + 1] != config.caseMur \
+                    and self.grille[i - 1][j] == config.caseMur and self.grille[i + 1][j] == config.caseMur
+                if horizontal or vertical:
+                    candidats.append((i, j))
+        random.shuffle(candidats)
+        for i, j in candidats[:nombre]:
+            self.grille[i][j] = config.caseVide
+        return min(nombre, len(candidats))
+
     def choisirCaseItems(self, nombreItems: int = 1) -> list[tuple[int, int]]:
         casesLibres = [(i, j) for i in range(1, self.__tailleX - 1) for j in range(1, self.__tailleY - 1) if
                        self.grille[i][j] == config.caseVide]

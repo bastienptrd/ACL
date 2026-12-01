@@ -2,6 +2,127 @@
 
 Toutes les évolutions du jeu, de la plus récente à la plus ancienne.
 
+## v3.4.0 - 2026-12-01
+
+On ne survit plus seul : le labyrinthe se joue à plusieurs, en réseau local.
+
+### Ajouté
+
+- Un mode multijoueur en coopération, jusqu'à 4 joueurs sur le même réseau (Wi-Fi ou partage de connexion d'un téléphone).
+- Dans le menu Multijoueur, l'hôte affiche l'adresse à donner aux autres, voit qui est connecté, puis lance la partie.
+- Pour rejoindre, il suffit de taper l'adresse de l'hôte. Elle est mémorisée pour la fois suivante.
+- Chaque joueur a sa lampe d'une couleur différente et son numéro au-dessus de la tête. Une flèche au bord de l'écran montre les coéquipiers éloignés.
+- Les monstres s'en prennent au joueur le plus proche, et la lampe de chacun fige les fantômes.
+- La clé est commune à toute l'équipe : dès qu'un joueur la trouve, la sortie s'ouvre pour tous.
+- Un joueur à terre ne bouge plus, et la partie n'est perdue que quand toute l'équipe est tombée.
+- Après une victoire ou une défaite, « Rejouer » relance une partie avec les mêmes joueurs.
+- Un joueur qui n'a pas la même version du jeu que l'hôte est prévenu au lieu de rejoindre une partie incompatible.
+- Le jeu est disponible en exécutable pour Windows et Linux, fabriqué automatiquement : plus besoin d'installer Python pour jouer.
+
+### Modifié
+
+- En multijoueur, le menu Échap ne met pas le jeu en pause : le monde continue.
+- Seuls les coups et les tirs de son propre personnage secouent l'écran et le brouillent.
+- On n'entend que ses propres clics à vide et rechargements, pas ceux des autres joueurs.
+
+## v3.3.0 - 2026-11-30
+
+Le labyrinthe se peuple : de nouveaux monstres aux comportements très différents, des pouvoirs pour leur survivre, et une clé à trouver avant de pouvoir fuir.
+
+### Ajouté
+
+- La sortie est scellée : il faut d'abord trouver la clé, cachée loin du départ et de la sortie. Le puits de sortie est rouge tant qu'il est scellé, puis vert.
+- Le Rôdeur suit le personnage dans le noir, recule dès qu'on l'éclaire et charge quand la lampe s'éteint.
+- Le Hurleur crie quand on l'éclaire, après avoir tremblé un instant, et tout le labyrinthe accourt.
+- Les araignées chassent en meute, vite, mais meurent d'une balle et fuient la lumière des fusées.
+- Les monstres errent dans le labyrinthe, suivent les couloirs et viennent voir d'où vient un bruit.
+- Courir (Maj gauche) et tirer font du bruit, une onde montre jusqu'où on est entendu. Marcher discrètement (Ctrl gauche) est lent mais silencieux.
+- La course épuise l'endurance : à bout de souffle, il faut récupérer avant de recourir.
+- Le flash (F) surcharge la lampe : il éblouit les monstres en vue, brûle les fantômes et interrompt le cri du Hurleur, au prix d'un peu de pile.
+- La fusée éclairante (G) se lance et éclaire en rouge pendant quelques secondes, et les fantômes s'y figent.
+- Le leurre (C) est une boîte à musique qui attire les monstres ailleurs.
+- Des fusées et des leurres sont à ramasser dans le labyrinthe.
+- Un conseil s'affiche la première fois qu'on croise chaque monstre.
+- Le labyrinthe a des boucles : on peut semer un monstre au lieu de finir coincé.
+- Les nouveaux sons (flash, fusée, cri, clé, sortie scellée, souffle des monstres) sont générés par le jeu.
+- L'écran Commandes affiche toutes les nouvelles touches, qui peuvent être changées.
+
+### Modifié
+
+- Les labyrinthes sont plus grands.
+- Le monstre vert est plus rapide.
+
+## v3.2.0 - 2026-11-30
+
+Le labyrinthe devient un vrai cauchemar : la lumière est réelle, les ombres aussi, et les fantômes n'avancent que quand on ne les regarde pas.
+
+### Ajouté
+
+- La lampe projette de vraies ombres : les murs arrêtent sa lumière, qui éclaire seulement le bord des murs.
+- La lampe vit : elle frémit, scintille quand la pile faiblit et se coupe par moments, de plus en plus souvent.
+- Les fantômes se figent dans le faisceau de la lampe et n'avancent que dans le noir, y compris quand la lampe se coupe.
+- Les yeux des monstres brillent dans l'obscurité, et clignent de temps en temps.
+- Des torches vacillantes, des champignons lumineux et une sortie qui pulse en vert éclairent le labyrinthe.
+- Les zones déjà explorées restent faiblement visibles, les autres sont totalement noires.
+- Chaque tir illumine les alentours, éjecte une douille et projette des étincelles. Les balles brillent et font des étincelles sur les murs.
+- Un monstre touché recule et devient blanc un instant, et le jeu marque un très court arrêt.
+- Les monstres tués éclatent et laissent une tache au sol.
+- De la poussière flotte dans le faisceau de la lampe.
+- Le sol porte des fissures, du sang séché et de la mousse, et les murs ont du relief.
+- Quand le personnage est blessé, l'image perd ses couleurs, se dédouble et les bords de l'écran se resserrent et battent en rouge au rythme du cœur.
+- Un grain de pellicule recouvre l'image.
+- Les munitions sont affichées dans un barillet en bas à gauche, avec la réserve et la progression du rechargement.
+- Le ramassage d'un objet s'affiche avec une jauge circulaire.
+- Les menus sont plongés dans le noir et la souris les éclaire comme une lampe, avec de la brume et un titre qui grésille.
+- Les difficultés ont un nom : Facile, Normal et Cauchemar.
+
+### Modifié
+
+- La caméra est plus éloignée : on voit davantage du labyrinthe.
+- La barre de vie passe du vert au rouge quand la vie baisse.
+
+### Corrigé
+
+- La sortie n'a plus l'apparence du personnage.
+- Le jeu ne ralentit plus quand le personnage est gravement blessé.
+- Le jeu ne saccade plus au moment où le personnage prend un coup ou quand la lampe scintille.
+
+## v3.1.0 - 2026-11-30
+
+Le jeu est plus fluide, plus vivant à l'écran et se souvient de vos réglages.
+
+### Ajouté
+
+- La caméra suit le personnage en douceur et regarde un peu devant lui quand il avance.
+- L'écran tremble quand le personnage est blessé, et légèrement à chaque tir.
+- Un voile rouge apparaît puis s'efface quand le personnage est blessé.
+- Les écrans s'enchaînent avec un court fondu au noir.
+- Le menu pause s'affiche par-dessus la partie, qui reste visible en arrière-plan.
+- Les écrans de victoire et de défaite affichent le temps de la partie, le record, les monstres tués, la précision des tirs, les objets ramassés et la graine du labyrinthe.
+- Le meilleur temps de chaque difficulté est enregistré.
+- Les volumes, les touches, la difficulté choisie, la taille de la fenêtre et le plein écran sont conservés d'une partie à l'autre.
+- La touche F11 bascule en plein écran, depuis n'importe quel écran.
+
+### Modifié
+
+- Le personnage se déplace avec Z, Q, S et D.
+- La lampe se dirige avec les flèches, sans la souris : deux flèches ensemble la pointent en diagonale, elle tourne en douceur et garde sa direction quand on relâche.
+- Les touches de la lampe se changent dans les paramètres, comme les autres. Les touches changées dans une version précédente du jeu reviennent aux nouvelles touches par défaut.
+- Le jeu va aussi vite quel que soit le nombre d'images par seconde : déplacements, animations, rechargement et attaques des monstres dépendent du temps écoulé.
+- La pause fige vraiment la partie : le rechargement, les attaques des monstres et les sons s'arrêtent et reprennent là où ils en étaient.
+- Le rechargement ne recommence plus si on appuie de nouveau sur R, et ne se lance plus quand le barillet est plein.
+- Les textures du labyrinthe restent nettes quelle que soit la taille de la fenêtre.
+- Le jeu est beaucoup plus fluide, surtout dans les grands labyrinthes.
+
+### Corrigé
+
+- La victoire est détectée dès que le personnage atteint la sortie, même sans toucher au clavier ni à la souris.
+- Le personnage n'avance plus plus vite en diagonale.
+- Les monstres ne restent plus bloqués quand ils longent un mur en diagonale.
+- Une même balle ne peut plus toucher un monstre déjà mort.
+- L'écran ne clignote plus en rouge vif quand le personnage est blessé.
+- Le jeu ne plante plus quand il n'y a pas de carte son ou qu'un fichier son manque.
+
 ## v3.0.0 - 2026-11-24
 
 Le jeu devient un vrai défi : il faut survivre aux monstres, dans le noir, avec des ressources limitées.

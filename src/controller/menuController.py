@@ -19,7 +19,8 @@ class MenuController:
         self.__vue = vue
         self.__sonClic = sonClic
         self.__actionEnAttente = None
-        self.__difficulteChoisit = 0;
+        self.__difficulteChoisit = 0
+        self.__lignesFin = []
 
     def getActionEnAttente(self):
         return self.__actionEnAttente
@@ -33,10 +34,12 @@ class MenuController:
                 return "quitter"
             if self.__vue.getBoutonParametre().gererEvenement(event):
                 return "parametre"
+            if self.__vue.getBoutonMultijoueur().gererEvenement(event):
+                return "multijoueur"
             if self.__vue.getBoutonPlus().gererEvenement(event):
-                self.__difficulteChoisit=min(2,1+self.__difficulteChoisit)
+                self.changerDifficulte(self.__difficulteChoisit + 1)
             if self.__vue.getBoutonMoins().gererEvenement(event):
-                self.__difficulteChoisit=max(0,self.__difficulteChoisit-1)
+                self.changerDifficulte(self.__difficulteChoisit - 1)
 
 
         elif etat == "parametre":
@@ -123,11 +126,18 @@ class MenuController:
         elif etat == "commande":
             self.__vue.dessinerCommande(self.getActionEnAttente())
         elif etat == "finVictoire":
-            self.__vue.dessinerFinVictoire()
+            self.__vue.dessinerFinVictoire(self.__lignesFin)
         elif etat == "finDefaite":
-            self.__vue.dessinerFinDefaite()
+            self.__vue.dessinerFinDefaite(self.__lignesFin)
         elif etat == "pause":
-            self.__vue.dessinerPause()
+            self.__vue.dessinerPause(avecFond=False)
 
     def recupererDifficulte(self) -> int:
         return self.__difficulteChoisit
+
+    def changerDifficulte(self, difficulte: int) -> None:
+        self.__difficulteChoisit = min(len(config.tailleLabyrintheDifficulte) - 1, max(0, difficulte))
+
+    def changerLignesFin(self, lignes: list[str]) -> None:
+        """Texte affiché sur les écrans de fin (temps, record, statistiques)"""
+        self.__lignesFin = list(lignes)

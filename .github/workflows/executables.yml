@@ -1,0 +1,32 @@
+# Fabrique le jeu en exécutable (Windows et Linux) à chaque push :
+# les autres joueurs n'ont rien à installer, juste à télécharger et lancer.
+# Les fichiers sont dans l'onglet "Actions" de GitHub > la dernière exécution > "Artifacts".
+name: Executables
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  construire:
+    strategy:
+      matrix:
+        include:
+          # PyInstaller sépare source et destination de --add-data par ";" sous Windows, ":" ailleurs
+          - os: windows-latest
+            separateur: ";"
+          - os: ubuntu-latest
+            separateur: ":"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      # Un seul fichier, sans console, avec les images et les sons à l'intérieur
+      - run: uv run --with pyinstaller pyinstaller --noconfirm --onefile --windowed --name ACL-Labyrinthe --paths src --add-data "assets${{ matrix.separateur }}assets" src/main.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ACL-Labyrinthe-${{ runner.os }}
+          path: dist/

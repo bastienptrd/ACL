@@ -3,6 +3,8 @@ import pygame, math
 import config
 from model.Character import Character
 from model.Items import Items, TypeItem
+from model.lampe import Lampe
+from model.visibilite import ecartAngle, lancerRayon
 
 
 class Player(Character):
@@ -19,9 +21,20 @@ class Player(Character):
         self.__directionAnimation = "down"
         self.directionVue = pygame.Vector2(0, 1)
         self.__enMouvement = False
-        self.__debutAnimation = pygame.time.get_ticks()
+        self.__tempsAnimation = 0.0  # temps de jeu depuis le début du pas en cours
+        self.__tempsRecharge = 0.0  # temps restant avant la fin du rechargement (0 : pas de rechargement)
 
-        self.opacite = config.opaciteMax
+        self.opacite = config.opaciteMax  # charge de la pile de la lampe
+        self.lampe = Lampe()
+
+        # Nouvelles mécaniques : endurance, pouvoirs, inventaire, clé
+        self.endurance = float(config.enduranceMax)
+        self.__essouffle = False
+        self.__tempsDepuisCourse = 0.0
+        self.rechargeFlash = 0.0
+        self.fusees = config.fuseesDepart
+        self.leurres = config.leurresDepart
+        self.aCle = False
         self.__tempsDepuisReductionOpacite = 0.0
 
         def charger_image(chemin):
@@ -61,7 +74,7 @@ class Player(Character):
             return
 
         if not self.__enMouvement or direction_input != self.__directionAnimation:
-            self.__debutAnimation = pygame.time.get_ticks()
+            self.__tempsAnimation = 0.0
 
         self.__directionAnimation = direction_input
         self.__enMouvement = True
@@ -90,11 +103,106 @@ class Player(Character):
     def arreter(self):
         self.__enMouvement = False
 
+    # region Réseau : l'état d'animation voyage entre l'hôte et les clients
+    def recupAnimation(self) -> tuple[str, bool, float]:
+        return self.__directionAnimation, self.__enMouvement, self.__tempsAnimation
+
+    def definirAnimation(self, direction: str, enMouvement: bool, temps: float) -> None:
+        if direction in self.__animations:
+            self.__directionAnimation = direction
+        self.__enMouvement = bool(enMouvement)
+        self.__tempsAnimation = float(temps)
+
+    def recupTempsRecharge(self) -> float:
+        return self.__tempsRecharge
+
+    def definirTempsRecharge(self, temps: float) -> None:
+        self.__tempsRecharge = max(0.0, float(temps))
+
+    def definirEndurance(self, endurance: float, essouffle: bool) -> None:
+        self.endurance = float(endurance)
+        self.__essouffle = bool(essouffle)
+    # endregion
+
+    def mettreAJourAnimation(self, dt: float) -> None:
+        """À appeler une fois par image : fait avancer l'animation de marche"""
+        if self.__enMouvement:
+            self.__tempsAnimation += dt
+
     def mettreAJourOpacite(self, dt: float) -> None:
         self.__tempsDepuisReductionOpacite += dt
         if self.__tempsDepuisReductionOpacite >= config.tempsReductionOpacite:
             self.opacite = max(0, self.opacite - config.montantReductionOpacite)
             self.__tempsDepuisReductionOpacite = 0.0
+
+    def chargeLampe(self) -> float:
+        """Charge de la pile entre 0 et 1"""
+        return self.opacite / config.opaciteMax
+
+    def porteeLampe(self) -> float:
+        """Portée de la lampe (en cases) : elle diminue avec les blessures"""
+        return config.porteeLampeMin + (config.porteeLampeMax - config.porteeLampeMin) * self.health / self.healthMax
+
+    def angleVue(self) -> float:
+        return math.atan2(self.directionVue.y, self.directionVue.x)
+
+    def eclaire(self, position: pygame.Vector2, grille: list[list[int]]) -> bool:
+        """
+        :return: True si la position est dans le faisceau de la lampe allumée (et pas derrière un mur)
+        """
+        if self.lampe.estCoupee():
+            return False
+        ecart = pygame.Vector2(position) - self.getPosition()
+        distance = ecart.length()
+        if distance == 0:
+            return True
+        if distance > self.porteeLampe():
+            return False
+        angle = math.atan2(ecart.y, ecart.x)
+        if abs(ecartAngle(self.angleVue(), angle)) > config.largeurLampe / 2:
+            return False
+        _, mur = lancerRayon(grille, self.getPosition(), angle, distance)
+        return not mur
+
+    # region Endurance
+    def peutCourir(self) -> bool:
+        return not self.__essouffle and self.endurance > 0
+
+    def mettreAJourEndurance(self, dt: float, court: bool) -> None:
+        """
+        :param court: True si le joueur court cette image (il doit aussi bouger)
+        """
+        if court and self.peutCourir():
+            self.endurance = max(0.0, self.endurance - config.consommationCourse * dt)
+            self.__tempsDepuisCourse = 0.0
+            if self.endurance <= 0:
+                self.__essouffle = True
+            return
+        self.__tempsDepuisCourse += dt
+        if self.__tempsDepuisCourse >= config.delaiRecuperationEndurance:
+            self.endurance = min(float(config.enduranceMax), self.endurance + config.recuperationEndurance * dt)
+        if self.__essouffle and self.endurance >= config.enduranceMinCourse:
+            self.__essouffle = False
+
+    def estEssouffle(self) -> bool:
+        return self.__essouffle
+    # endregion
+
+    # region Flash
+    def peutFlasher(self) -> bool:
+        return self.rechargeFlash <= 0 and self.chargeLampe() >= config.coutFlash
+
+    def flasher(self) -> bool:
+        """Surcharge la lampe : consomme de la pile et lance la recharge du pouvoir"""
+        if not self.peutFlasher():
+            return False
+        self.opacite = max(0, self.opacite - config.coutFlash * config.opaciteMax)
+        self.rechargeFlash = config.rechargeFlash
+        return True
+
+    def mettreAJourPouvoirs(self, dt: float) -> None:
+        self.rechargeFlash = max(0.0, self.rechargeFlash - dt)
+    # endregion
 
     def augmenterOpacite(self) -> None:
         self.opacite = min(config.opaciteMax, self.opacite + config.montantAugmentationOpacite)
@@ -107,16 +215,55 @@ class Player(Character):
             self.augmenterOpacite()
         elif item.typeItem == TypeItem.MUNITION:
             self.munition_total = min(self.munition_total + config.nombreBallesAjouterItem, config.nombreMaxBalles)
+        elif item.typeItem == TypeItem.FUSEE:
+            self.fusees += 1
+        elif item.typeItem == TypeItem.LEURRE:
+            self.leurres += 1
+        elif item.typeItem == TypeItem.CLE:
+            self.aCle = True
 
     def recupererImage(self):
         images = self.__animations[self.__directionAnimation]
         if not self.__enMouvement:
             numeroImage = 0
         else:
-            temps = pygame.time.get_ticks() - self.__debutAnimation
-            numeroImage = 1 + (temps // 150) % 2
+            numeroImage = 1 + int(self.__tempsAnimation / config.dureeImageJoueur) % 2
 
         return images[int(numeroImage)]
+
+    def peutRecharger(self) -> bool:
+        return not self.enRecharge() and self.munition_total > 0 and self.munition_barillet < config.barrilet_capacity
+
+    def commencerRecharge(self) -> bool:
+        """
+        :return: True si le rechargement commence (barillet incomplet, réserve non vide, pas déjà en cours)
+        """
+        if not self.peutRecharger():
+            return False
+        self.__tempsRecharge = config.temps_de_recharge
+        return True
+
+    def enRecharge(self) -> bool:
+        return self.__tempsRecharge > 0
+
+    def progressionRecharge(self) -> float:
+        """0 : rechargement commencé (ou aucun), 1 : terminé"""
+        if not self.enRecharge():
+            return 0.0
+        return 1 - self.__tempsRecharge / config.temps_de_recharge
+
+    def mettreAJourRecharge(self, dt: float) -> bool:
+        """
+        :return: True à l'image où le rechargement se termine (le barillet est alors rempli)
+        """
+        if not self.enRecharge():
+            return False
+        self.__tempsRecharge -= dt
+        if self.__tempsRecharge <= 0:
+            self.__tempsRecharge = 0.0
+            self.recharger()
+            return True
+        return False
 
     def recharger(self):
         besoin = config.barrilet_capacity - self.munition_barillet

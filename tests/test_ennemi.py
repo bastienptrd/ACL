@@ -1,7 +1,6 @@
 import os
 import sys
 import unittest
-from unittest.mock import patch
 
 import pygame
 
@@ -44,12 +43,32 @@ class TestEnnemi(unittest.TestCase):
         self.assertEqual(self.joueur.health, config.vieJoueur - config.degatFantome)
 
     def test_pas_de_deuxieme_attaque_tout_de_suite(self):
-        # on bloque l'horloge : les deux attaques ont lieu au meme moment
-        with patch("time.time", return_value=1000.0):
-            self.fantome.attaque(self.joueur)
-            deuxieme_attaque = self.fantome.attaque(self.joueur)
+        self.fantome.attaque(self.joueur)
+        deuxieme_attaque = self.fantome.attaque(self.joueur)
 
         self.assertFalse(deuxieme_attaque)
+
+    def test_attaque_possible_apres_le_temps_de_recharge(self):
+        self.fantome.attaque(self.joueur)
+        self.fantome.mettreAJour(config.tempsEntreDeuxAttaqueFantome / 2)
+        self.assertFalse(self.fantome.peutAttaquer())
+
+        self.fantome.mettreAJour(config.tempsEntreDeuxAttaqueFantome / 2)
+        self.assertTrue(self.fantome.attaque(self.joueur))
+
+    def test_recharge_figee_sans_temps_de_jeu(self):
+        # pendant la pause, mettreAJour n'est pas appelé : le monstre ne récupère pas
+        self.fantome.attaque(self.joueur)
+        self.fantome.mettreAJour(0)
+
+        self.assertFalse(self.fantome.peutAttaquer())
+
+    def test_animation_suit_le_temps_de_jeu(self):
+        premiere = self.fantome.recupererImage()
+        self.fantome.mettreAJour(config.dureeImageEnnemi)
+
+        self.assertIs(self.fantome.recupererImage(), self.fantome.images[1])
+        self.assertIs(premiere, self.fantome.images[0])
 
     def test_voit_le_joueur(self):
         self.assertTrue(self.fantome.voit(self.joueur, self.grille))

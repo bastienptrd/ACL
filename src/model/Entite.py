@@ -2,6 +2,15 @@ import pygame
 
 import config
 
+# Images déjà chargées, par chemin : chaque balle ou monstre partage la même surface
+__cacheImages: dict[str, pygame.Surface] = {}
+
+
+def chargerImage(chemin: str) -> pygame.Surface:
+    if chemin not in __cacheImages:
+        __cacheImages[chemin] = pygame.image.load(chemin).convert_alpha()
+    return __cacheImages[chemin]
+
 
 class Entite:
     def __init__(self, name: str, position: pygame.Vector2, image_path: str,
@@ -16,7 +25,7 @@ class Entite:
         self.setPosition(self.__position)
 
     def generate_image(self) -> pygame.surface.Surface:
-        return pygame.image.load(self.image_path).convert_alpha()
+        return chargerImage(self.image_path)
     def recupererImage(self) -> pygame.surface.Surface:
         return self.__image
 

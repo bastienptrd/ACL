@@ -38,6 +38,52 @@ Il est aussi possible d'utiliser le Makefile :
 make play
 ```
 
+## Jouer sans rien installer
+
+À chaque push, GitHub fabrique le jeu en exécutable pour Windows et Linux (fichier `.github/workflows/executables.yml`) :
+
+1. Ouvrir l'onglet **Actions** du dépôt sur GitHub, puis la dernière exécution de **Executables**.
+2. En bas de la page, télécharger **ACL-Labyrinthe-Windows** (ou **-Linux**), puis décompresser.
+3. Lancer `ACL-Labyrinthe.exe`. Python n'est pas nécessaire.
+
+Windows peut afficher « Windows a protégé votre ordinateur » (l'exécutable n'est pas signé) : cliquer sur **Informations complémentaires**, puis **Exécuter quand même**.
+
+# COMMANDES
+
+Toutes les touches se changent dans **Paramètres → Commandes**.
+
+| Action                             | Touche par défaut |
+| ---------------------------------- | ----------------- |
+| Se déplacer                        | Z Q S D           |
+| Orienter la lampe                  | Flèches           |
+| Courir (bruyant, fatigue)          | Maj gauche        |
+| Marcher discrètement (silence)     | Ctrl gauche       |
+| Tirer / Recharger                  | E / R             |
+| Flash (surcharge de la lampe)      | F                 |
+| Lancer une fusée éclairante        | G                 |
+| Lancer un leurre (boîte à musique) | C                 |
+| Pause                              | Échap             |
+| Plein écran                        | F11               |
+
+Le but : trouver la clé, puis atteindre la sortie (le puits qui passe du rouge au vert).
+
+# MULTIJOUEUR
+
+Jusqu'à 4 joueurs en coopération, sur le même réseau : même Wi-Fi, ou partage de connexion d'un téléphone. Les échanges restent sur le réseau local et ne consomment pas de données mobiles.
+
+1. Tout le monde a **la même version du jeu** (le même exécutable, ou le même commit).
+2. L'hôte choisit la difficulté, puis **Multijoueur → Héberger une partie**. Son adresse s'affiche en grand (par exemple `192.168.43.12`).
+3. Les autres joueurs : **Multijoueur → Rejoindre une partie**, tapent cette adresse puis Entrée.
+4. Quand tout le monde est dans la liste, l'hôte clique sur **Lancer la partie**.
+
+En jeu : chaque lampe a sa couleur et chaque joueur son numéro. Une flèche au bord de l'écran indique un coéquipier éloigné. La clé est commune à toute l'équipe, et la partie est perdue quand tout le monde est tombé. Échap ouvre un menu, mais le monde continue.
+
+Si « Rejoindre » n'aboutit pas :
+
+- **Pare-feu Windows de l'hôte** (cause la plus fréquente) : accepter l'accès réseau de Python ou du jeu quand Windows le demande, y compris sur les réseaux **publics** (un partage de connexion est souvent classé public). Sinon, passer le réseau en **privé** dans les paramètres Wi-Fi.
+- **Linux** avec `ufw` : `sudo ufw allow 50505/tcp`.
+- Vérifier que les deux ordinateurs sont bien connectés au même réseau.
+
 ## Installer make (optionnel)
 
 `make` est un programme système : il ne s'installe pas avec `uv` ni `pip`.

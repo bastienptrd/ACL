@@ -246,12 +246,56 @@ class TestPlayer(unittest.TestCase):
     def test_recuperer_image_en_mouvement(self):
         animation_droite = self.joueur._Player__animations["right"]
 
-        # on bloque l'horloge de pygame pour savoir quelle image doit etre affichee
-        with patch("pygame.time.get_ticks", return_value=1000):
-            self.joueur.move("right", 1)
-            image = self.joueur.recupererImage()
+        self.joueur.move("right", 1)
+        image = self.joueur.recupererImage()
 
         self.assertIs(image, animation_droite[1])
+
+    def test_animation_avance_avec_le_temps_de_jeu(self):
+        animation_droite = self.joueur._Player__animations["right"]
+        self.joueur.move("right", 0.01)
+        self.joueur.mettreAJourAnimation(config.dureeImageJoueur)
+
+        self.assertIs(self.joueur.recupererImage(), animation_droite[2])
+
+    def test_animation_figee_a_l_arret(self):
+        animation_droite = self.joueur._Player__animations["right"]
+        self.joueur.move("right", 0.01)
+        self.joueur.arreter()
+        self.joueur.mettreAJourAnimation(config.dureeImageJoueur)
+
+        self.assertIs(self.joueur.recupererImage(), animation_droite[0])
+
+    # tests sur le rechargement
+
+    def test_recharge_prend_du_temps(self):
+        self.joueur.munition_barillet = 0
+        self.assertTrue(self.joueur.commencerRecharge())
+
+        self.assertFalse(self.joueur.mettreAJourRecharge(config.temps_de_recharge / 2))
+        self.assertEqual(self.joueur.munition_barillet, 0)
+        self.assertAlmostEqual(self.joueur.progressionRecharge(), 0.5)
+
+        self.assertTrue(self.joueur.mettreAJourRecharge(config.temps_de_recharge / 2))
+        self.assertEqual(self.joueur.munition_barillet, config.barrilet_capacity)
+        self.assertFalse(self.joueur.enRecharge())
+
+    def test_pas_de_recharge_barillet_plein(self):
+        self.assertFalse(self.joueur.commencerRecharge())
+
+    def test_pas_de_recharge_sans_reserve(self):
+        self.joueur.munition_barillet = 0
+        self.joueur.munition_total = 0
+
+        self.assertFalse(self.joueur.commencerRecharge())
+
+    def test_recharge_pas_relancee_si_deja_en_cours(self):
+        self.joueur.munition_barillet = 0
+        self.joueur.commencerRecharge()
+        self.joueur.mettreAJourRecharge(config.temps_de_recharge / 2)
+
+        self.assertFalse(self.joueur.commencerRecharge())
+        self.assertAlmostEqual(self.joueur.progressionRecharge(), 0.5)
 
 
 if __name__ == "__main__":

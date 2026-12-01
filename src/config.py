@@ -1,5 +1,6 @@
 import math
 import os
+import sys
 
 import pygame
 
@@ -8,7 +9,11 @@ combinaisonToucheDebug = [pygame.K_LALT, pygame.K_d]
 toucheValiderDebug = 0
 
 # region CHEMIN
-assets_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
+if getattr(sys, "frozen", False):
+    # Jeu empaqueté en exécutable (PyInstaller) : les images et les sons sont décompressés dans sys._MEIPASS
+    assets_path = os.path.join(sys._MEIPASS, "assets")
+else:
+    assets_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
 images_path = os.path.join(assets_path, "images")
 maze_path = os.path.join(images_path, "maze")
 
@@ -36,10 +41,15 @@ barreVieLargeurRel = 0.28
 barreVieMargeRel = (0.02, 0.03)
 # endregion
 
-# region EVENEMENTS
-EVENT_DEGATS = pygame.USEREVENT + 1  # événement personnalisé "le joueur prend des dégâts"
-toucheTestDegats = pygame.K_k  # touche de test
-degatsTest = 5
+# region SAUVEGARDE
+def __dossierSauvegarde() -> str:
+    # Windows : %APPDATA%, Linux : $XDG_DATA_HOME ou ~/.local/share
+    racine = os.environ.get("APPDATA") or os.environ.get("XDG_DATA_HOME") or os.path.join(
+        os.path.expanduser("~"), ".local", "share")
+    return os.path.join(racine, "ACL-Labyrinthe")
+
+
+cheminSauvegarde = os.path.join(__dossierSauvegarde(), "sauvegarde.json")
 # endregion
 
 # region IMAGES
@@ -93,24 +103,57 @@ tempsEntreBruits = 8  # temps moyen (en secondes) entre deux bruits effrayants
 # endregion
 
 # region TOUCHES
+# Déplacement en ZQSD, lampe aux flèches (codes pygame selon la disposition du clavier : Z = touche "z")
 touches = {
-    "Haut": pygame.K_UP,
-    "Bas": pygame.K_DOWN,
-    "Gauche": pygame.K_LEFT,
-    "Droite": pygame.K_RIGHT,
+    "Haut": pygame.K_z,
+    "Bas": pygame.K_s,
+    "Gauche": pygame.K_q,
+    "Droite": pygame.K_d,
     "Tirer": pygame.K_e,
     "Recharger": pygame.K_r,
+    "Courir": pygame.K_LSHIFT,
+    "Discretion": pygame.K_LCTRL,
+    "Flash": pygame.K_f,
+    "Fusee": pygame.K_g,
+    "Leurre": pygame.K_c,
+    "Lampe haut": pygame.K_UP,
+    "Lampe bas": pygame.K_DOWN,
+    "Lampe gauche": pygame.K_LEFT,
+    "Lampe droite": pygame.K_RIGHT,
 }
+nomsActions = {"Discretion": "Discrétion", "Fusee": "Fusée"}  # noms affichés (accents)
+nombreTouchesParColonne = 6  # (13 touches : 3 colonnes)  # écran Commandes : les touches sont réparties en colonnes
+vitesseRotationLampe = 540  # vitesse à laquelle la lampe tourne vers la direction visée (degrés par seconde)
 # endregion
 
 
 # region CONSTANTE
 # region FENÊTRE
-screenSize = (1080, 720)
+screenSize = (1080, 720)  # taille de référence du rendu
+tailleFenetre = screenSize  # taille de la fenêtre (hors plein écran), mémorisée dans la sauvegarde
+tailleFenetreMin = 320
+pleinEcran = False
+toucheBasculerPleinEcran = pygame.K_F11
 imageParSeconde = 60
+dtMax = 0.05  # temps de jeu maximal simulé en une image (évite de traverser les murs après un gel)
+dureeFonduScene = 0.25  # fondu au noir entre deux écrans (secondes)
+opaciteVoilePause = 170  # assombrissement de la partie derrière le menu pause
+taillePixelTexture = 32  # taille des textures du labyrinthe : les cases en sont un multiple (pixel-perfect)
 
 # endregion
 
+
+# region CAMERA
+lissageCamera = 8  # plus c'est grand, plus la caméra rattrape vite le joueur
+anticipationCamera = 0.35  # avance de la caméra (en cases) dans le sens du mouvement
+amplitudeSecousse = 0.15  # décalage maximal (en cases) d'une secousse
+attenuationSecousse = 1.5  # vitesse de retour au calme (trauma par seconde)
+intensiteSecousse = 1.0  # réglage joueur (0 : aucune secousse), mémorisé dans la sauvegarde
+secousseDegats = 0.6
+secousseTir = 0.15
+opaciteFonduRouge = 150  # voile rouge quand le joueur est blessé
+dureeFonduRouge = 0.4
+# endregion
 
 # region PLAYER
 vitesseJoueur = 2
@@ -118,8 +161,7 @@ vieJoueur = 100
 tailleCollisionJoueur = (0.13, 0.15)
 tailleCollisionFin = (0.2, 0.2)
 largeurLampe = math.pi * 3 / 4
-nombreRayon = 50
-distanceRayonMur = 0.1
+dureeImageJoueur = 0.15  # durée d'une image de l'animation de marche (secondes)
 # endregion
 
 # region Fantom
@@ -128,11 +170,11 @@ vieFantome = 100
 tailleCollisionFantome = (0.2, 0.17)
 degatFantome = 30
 tempsEntreDeuxAttaqueFantome = 1
-distanceVueFantome = 1
+distanceVueFantome = 4  # ils ne bougent que hors de la lumière de la lampe
 # endregion
 
 # region Monstre vert
-vitesseMonstreVert = 0.3
+vitesseMonstreVert = 0.75
 vieMonstreVert = 200
 tailleCollisionMonstreVert = (0.2, 0.17)
 degatMonstreVert = 40
@@ -140,13 +182,15 @@ tempsEntreDeuxAttaqueMonstreVert = 2
 distanceVueMonstreVert = 3
 # endregion
 
+dureeImageEnnemi = 0.2  # durée d'une image de l'animation des monstres (secondes)
+
 # endregion
 
 # region BULLET
 vitesseBullet = 5
 barrilet_capacity = 6
 nombreMaxBalles = 18
-temps_de_recharge = 2000
+temps_de_recharge = 2  # en secondes
 bullet_damage = 25
 tailleCollisionBullet = (0.05, 0.05)
 # endregion
@@ -157,7 +201,6 @@ tailleCollisionBullet = (0.05, 0.05)
 tempsRamassageItem = 5  # en seconde
 soinBandage = 15
 tailleCollisionItem = (0.3, 0.3)
-tailleItem = (40, 40)
 
 nombreBandageDifficulte = [1, 3, 3]
 nombrePileDifficulte = [1, 2, 2]
@@ -170,7 +213,6 @@ montantAugmentationOpacite = 100
 
 nombreBallesAjouterItem = 6
 
-hauteurOmbreItem = 20
 
 # region RENDU
 tailleCaseRendu = (300, 300)
@@ -179,14 +221,6 @@ tailleBullet = (100, 100)
 zoomBullet = 3  # agrandissement de l'image des balles
 
 # region OMBRE
-opaciteFond = 255
-rayonLumiereJoueur = 40
-opaciteCercleLumiereJoueur = 100
-vitesseDegradeCerlceLumiere = 0.1
-
-longueurMaxRayon = 2
-longueurMinRayon = 0.3
-epaisseurLumiereMur = 40
 
 amplitudeOcsilations = 5
 vitesseOcsilation = 3
@@ -194,7 +228,8 @@ vitesseOcsilation = 3
 # endregion
 
 # region MAZE
-tailleLabyrintheDifficulte = [(7, 7), (11, 11), (15, 15)]
+tailleLabyrintheDifficulte = [(11, 11), (13, 13), (17, 17)]
+nomsDifficulte = ["Facile", "Normal", "Cauchemar"]
 nombreObstacle = 0
 nombreApparitionEnemiDifficulte = [3, 5, 10]
 
@@ -205,4 +240,188 @@ caseDebut = -2
 caseFin = -3
 caseObstacle = -4
 caseApparitionEnnemi = -5
+# endregion
+
+# region ATMOSPHERE (phase 1 : lumière, décor, effets)
+# Affichage : taille d'une case à l'écran pour une fenêtre de référence (multiple de 32 : pixel-perfect)
+tailleCaseAffichage = 192
+zoomPersonnage = 1.9  # taille des personnages et monstres par rapport aux objets
+
+# Lampe
+porteeLampeMax = 3.4  # en cases, à pleine vie
+exposantLampe = 0.75  # décroissance de la lumière de la lampe (petit : porte loin)
+porteeLampeMin = 0.8
+nombreRayonsLampe = 150
+penetrationLumiereMur = 0.22  # la lumière éclaire le bord des murs (en cases)
+couleurLampe = (255, 240, 205)
+rayonHaloJoueur = 1.1  # petite lueur autour du joueur (en cases)
+couleurHaloJoueur = (95, 85, 75)
+seuilLampeFaible = 0.4  # en dessous (charge entre 0 et 1), la lampe scintille et se coupe
+frequenceCoupuresMax = 1.2  # coupures par seconde quand la pile est vide
+dureeCoupureMin = 0.06
+dureeCoupureMax = 0.35
+intensiteLampeCoupee = 0.04
+amplitudeScintillement = 0.45
+
+# Lumière
+echelleLumiere = 0.5  # résolution de la carte de lumière (floute naturellement les ombres)
+couleurAmbiante = (5, 5, 9)
+couleurMemoire = (26, 26, 38)  # zones déjà explorées, hors de la lumière
+couleurSortie = (60, 255, 120)
+couleurSortieScellee = (255, 40, 30)
+couleurCle = (255, 200, 80)
+rayonLumiereSortie = 1.6
+couleurTorche = (255, 150, 60)
+rayonLumiereTorche = 2.4
+couleurChampignon = (40, 170, 200)
+rayonLumiereChampignon = 0.75
+nombreTorchesDifficulte = [5, 8, 11]
+nombreChampignonsDifficulte = [4, 6, 9]
+nombreTachesDifficulte = [10, 18, 30]
+couleurFlashTir = (255, 200, 120)
+rayonFlashTir = 2.4
+dureeFlashTir = 0.07
+couleurBalle = (255, 170, 80)
+rayonLumiereBalle = 0.45
+distanceYeux = 5  # distance (en cases) à laquelle on voit briller les yeux des monstres dans le noir
+couleurYeuxFantome = (255, 160, 40)  # citrouille éclairée de l'intérieur
+couleurYeuxMonstreVert = (190, 240, 255)
+# Position des yeux dans l'image du monstre (fractions de la largeur et de la hauteur)
+yeuxFantome = [(0.40, 0.38), (0.67, 0.38)]
+yeuxMonstreVert = [(0.26, 0.19)]
+
+# Post-traitement
+opaciteVignette = 170
+opaciteVignetteBlesse = 255
+seuilDesaturation = 0.5  # en dessous de cette proportion de vie, l'image perd ses couleurs
+desaturationMax = 0.85
+dureeAberration = 0.35  # aberration chromatique après un coup (secondes)
+decalageAberration = 6  # en pixels
+seuilAberrationVie = 0.25  # aberration permanente (légère) en dessous de cette vie
+seuilPulsationVie = 0.35  # en dessous, les bords de l'écran battent en rouge
+opaciteGrain = 14
+
+# Combat
+dureeArretImpact = 0.045  # micro-pause quand une balle touche (secondes)
+forceRecul = 2.2  # vitesse donnée au monstre touché (cases par seconde)
+amortissementRecul = 9
+dureeFlashEnnemi = 0.12
+
+# Particules
+maxParticules = 600
+poussieresParSeconde = 18
+# endregion
+
+# region MENUS
+echelleLumiereMenu = 0.25
+couleurAmbianteMenu = (14, 14, 22)
+nombreBrumesMenu = 7
+# endregion
+
+
+# region GAMEPLAY ETENDU (nouvelles mécaniques)
+# Déplacement
+multiplicateurCourse = 1.65
+multiplicateurDiscretion = 0.5
+enduranceMax = 100
+consommationCourse = 28  # endurance par seconde de course
+recuperationEndurance = 18  # endurance par seconde au repos
+delaiRecuperationEndurance = 0.8  # temps avant que l'endurance remonte (secondes)
+enduranceMinCourse = 25  # à bout de souffle, il faut récupérer jusque-là avant de recourir
+
+# Bruit : rayon (en cases) auquel les monstres qui écoutent entendent chaque action
+bruitMarche = 2.5
+bruitCourse = 6
+bruitTir = 9
+bruitFlash = 5
+bruitLeurre = 8
+bruitCri = 60  # le cri du Hurleur porte dans tout le labyrinthe
+intervalleBruitPas = 0.4
+dureeBruit = 0.5  # temps pendant lequel un bruit reste « audible »
+
+# Flash : surcharge de la lampe
+porteeFlash = 4.5
+coutFlash = 0.22  # part de la pile consommée
+rechargeFlash = 9  # secondes entre deux flashs
+dureeEtourdissement = 2.6
+degatsFlashFantome = 60
+dureeFlashEcran = 0.35
+
+# Objets lancés
+vitesseLancer = 6
+frottementLancer = 3.2
+dureeFusee = 15
+rayonLumiereFusee = 2.7
+couleurFusee = (255, 70, 50)
+dureeLeurre = 10
+intervalleBruitLeurre = 1.0
+fuseesDepart = 1
+leurresDepart = 1
+nombreFuseeDifficulte = [3, 2, 2]
+nombreLeurreDifficulte = [2, 2, 1]
+
+# Clé et sortie scellée
+tempsRamassageParType = {"cle": 0.25}
+dureeMessage = 3.5
+
+# Monstres : composition par difficulté (les araignées viennent par nids de plusieurs)
+compositionMonstresDifficulte = [
+    {"Fantome": 2, "MonstreVert": 1, "Araignee": 1, "Hurleur": 1, "Rodeur": 0},
+    {"Fantome": 2, "MonstreVert": 2, "Araignee": 2, "Hurleur": 1, "Rodeur": 1},
+    {"Fantome": 3, "MonstreVert": 2, "Araignee": 3, "Hurleur": 2, "Rodeur": 1},
+]
+araigneesParNid = 3
+distanceApparitionMin = 5  # en cases de marche depuis le départ
+nombreBouclesDifficulte = [3, 4, 7]  # murs ouverts pour créer des boucles (fuir est possible)
+vitesseErrance = 0.5  # fraction de la vitesse quand un monstre erre
+ouieMonstreVert = 1.5  # multiplicateur des rayons de bruit (0 : sourd)
+ouieRodeur = 1.0
+ouieAraignee = 0.7
+
+# Rôdeur : il suit dans le noir et n'attaque que quand la lampe s'éteint
+vieRodeur = 90
+vitesseRodeur = 1.7
+vitesseChargeRodeur = 3.4
+degatRodeur = 35
+tempsEntreDeuxAttaqueRodeur = 1.2
+distanceGardeRodeur = (3, 5)  # il reste à cette distance (en cases de marche) tant que la lampe brille
+dureePeurRodeur = 1.6
+tailleCollisionRodeur = (0.18, 0.2)
+couleurYeuxRodeur = (255, 20, 20)
+yeuxRodeur = [(0.42, 0.27), (0.56, 0.27)]
+
+# Hurleur : il crie quand on l'éclaire et ameute tout le labyrinthe
+vieHurleur = 120
+vitesseHurleur = 0.4
+degatHurleur = 20
+tempsEntreDeuxAttaqueHurleur = 1.5
+distanceVueHurleur = 6
+dureePreparationCri = 0.9
+rechargeCri = 9
+tailleCollisionHurleur = (0.22, 0.2)
+couleurYeuxHurleur = (255, 230, 120)
+yeuxHurleur = [(0.34, 0.28), (0.66, 0.28)]
+
+# Araignées : rapides et fragiles, elles fuient les fusées
+vieAraignee = 25
+vitesseAraignee = 2.5
+degatAraignee = 8
+tempsEntreDeuxAttaqueAraignee = 0.6
+distanceVueAraignee = 5
+tailleCollisionAraignee = (0.14, 0.12)
+couleurYeuxAraignee = (255, 40, 60)
+yeuxAraignee = [(0.46, 0.4), (0.54, 0.4)]
+# endregion
+
+# region RESEAU
+portReseau = 50505
+derniereAdresse = ""  # dernière adresse d'hôte saisie, mémorisée dans la sauvegarde
+joueursMax = 4
+frequenceEnvoi = 30  # états envoyés par seconde
+retardInterpolation = 0.1  # les clients affichent le monde avec ce retard, pour lisser entre deux états reçus
+delaiConnexion = 4  # secondes avant d'abandonner une connexion
+# Décalage des joueurs au départ et couleur de leur lampe (J1, J2, J3, J4)
+decalagesDepart = [(-0.12, -0.1), (0.12, -0.1), (-0.12, 0.12), (0.12, 0.12)]
+couleursLampes = [(255, 240, 205), (200, 225, 255), (215, 255, 200), (255, 210, 235)]
+couleursJoueurs = [(255, 210, 140), (140, 190, 255), (150, 240, 140), (255, 150, 200)]
 # endregion
