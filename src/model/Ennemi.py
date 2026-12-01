@@ -10,13 +10,14 @@ from model.visibilite import estBloquant
 ERRANCE, TRAQUE, ENQUETE, FUITE, FIGE, PREPARATION, CHARGE, GARDE = (
     "errance", "traque", "enquete", "fuite", "fige", "preparation", "charge", "garde")
 DEGUISE, SOUS_TERRE, EMERGENCE = "deguise", "sousTerre", "emergence"
+CHARME, CHASSE, REPAS = "charme", "chasse", "repas"
 
 
 class ContexteIA:
     """Ce que les monstres savent du monde pour décider où aller"""
 
     def __init__(self, joueur, grille, cartes: CartesDistances, eclaire=None, lampeEteinte: bool = False,
-                 bruits: list = (), fusees: list = ()) -> None:
+                 bruits: list = (), fusees: list = (), monstres: list = (), cadavres: list = ()) -> None:
         """
         :param eclaire: fonction(position) -> True si la position est éclairée (lampe ou fusée)
         :param bruits: bruits récents : liste de (position, rayon)
@@ -29,6 +30,8 @@ class ContexteIA:
         self.lampeEteinte = lampeEteinte
         self.bruits = list(bruits)
         self.fusees = list(fusees)
+        self.monstres = monstres  # les monstres vivants : proies, prédateurs, congénères
+        self.cadavres = cadavres  # positions des cadavres (les goules s'en nourrissent)
 
 
 def case(position) -> tuple[int, int]:
@@ -62,6 +65,10 @@ class Ennemi(Character):
         self.cibleEnquete = None
         self.aleatoire = random.Random(int(position[0] * 1000 + position[1] * 7))
         self.__signaux: list[str] = []  # ce qui vient d'arriver au monstre (dévoilé, surgi...), lu par le jeu
+        self.tempsCharme = 0.0
+        self.charmeur = None  # joueur qui l'a charmé (Darren)
+        self.tempsBrulure = 0.0
+        self.__brulure = 0.0  # dégâts de brûlure en attente (moins d'un point)
 
         # Images redimensionnées une seule fois (avant : à chaque image affichée)
         self.images = [
@@ -81,6 +88,9 @@ class Ennemi(Character):
         self.tempsEtourdi = max(0.0, self.tempsEtourdi - dt)
         self.tempsPeur = max(0.0, self.tempsPeur - dt)
         self.tempsErrance += dt
+        self.tempsCharme = max(0.0, self.tempsCharme - dt)
+        if self.tempsCharme <= 0:
+            self.charmeur = None
         self.recul *= math.exp(-config.amortissementRecul * dt)
         if self.recul.length_squared() < 1e-4:
             self.recul = pygame.Vector2()
@@ -99,6 +109,38 @@ class Ennemi(Character):
     def figeParLaLumiere(self) -> bool:
         """True si le monstre ne peut pas bouger quand la lampe l'éclaire"""
         return False
+
+    # region Charme et brûlure
+    immuniseCharme = False
+
+    def charmer(self, joueur, duree: float) -> bool:
+        if self.immuniseCharme or self.health <= 0:
+            return False
+        self.tempsCharme, self.charmeur = duree, joueur
+        return True
+
+    def estCharme(self) -> bool:
+        return self.tempsCharme > 0
+
+    def bruler(self, duree: float) -> None:
+        self.tempsBrulure = max(self.tempsBrulure, duree)
+
+    def degatsBrulure(self, dt: float) -> int:
+        """Dégâts de brûlure à infliger cette image (entiers, le reste est gardé pour plus tard)"""
+        if self.tempsBrulure <= 0:
+            return 0
+        self.tempsBrulure -= dt
+        self.__brulure += config.degatsBrulure * dt
+        degats = int(self.__brulure)
+        self.__brulure -= degats
+        return degats
+
+    def chasse(self, autre: "Ennemi") -> bool:
+        """True si ce monstre s'en prend à cet autre monstre quand il le touche"""
+        if self.estCharme():
+            return not autre.estCharme() and not isinstance(autre, Etranger)
+        return False
+    # endregion
 
     # region Particularités (redéfinies par certains monstres)
     def estCache(self) -> bool:
@@ -194,7 +236,29 @@ class Ennemi(Character):
         """
         if self.estEtourdi():
             return pygame.Vector2(), 0.0
+        if self.estCharme() and self.charmeur is not None:
+            return self._comportementCharme(contexte)
         return self._comportement(contexte, dt)
+
+    def _plusProcheMonstre(self, contexte: ContexteIA, filtre, distanceMax: float):
+        meilleur, meilleureDistance = None, distanceMax
+        for autre in contexte.monstres:
+            if autre is self or autre.estMort() or autre.estCache() or not filtre(autre):
+                continue
+            distance = self.getPosition().distance_to(autre.getPosition())
+            if distance < meilleureDistance:
+                meilleur, meilleureDistance = autre, distance
+        return meilleur
+
+    def _comportementCharme(self, contexte: ContexteIA) -> tuple[pygame.Vector2, float]:
+        """Charmé : il se bat contre les autres monstres, ou suit son charmeur"""
+        self.etat = CHARME
+        proie = self._plusProcheMonstre(contexte, self.chasse, 6)
+        if proie is not None:
+            return self._aller(contexte, proie.getPosition()), self.speed
+        if self.getPosition().distance_to(self.charmeur.getPosition()) > 1.2:
+            return self._aller(contexte, self.charmeur.getPosition()), self.speed
+        return pygame.Vector2(), 0.0
 
     def _comportement(self, contexte: ContexteIA, dt: float) -> tuple[pygame.Vector2, float]:
         if self.voit(contexte.joueur, contexte.grille):
@@ -389,6 +453,9 @@ class Hurleur(Ennemi):
 class Araignee(Ennemi):
     """Rapide et fragile, chasse en meute et fuit la lumière rouge des fusées"""
     ouie = config.ouieAraignee
+
+    def chasse(self, autre: "Ennemi") -> bool:
+        return super().chasse(autre) or isinstance(autre, Rat)
 
     def __init__(self, position: pygame.Vector2):
         super().__init__("Araignee", config.vieAraignee, config.vitesseAraignee, position, sprites.imagesMonstre("Araignee"),
@@ -595,8 +662,213 @@ class FeuFollet(_Traverseur):
         return self._errerToutDroit(contexte), self.speed * 0.6
 
 
+class Rat(Ennemi):
+    """Proie du labyrinthe : fuit la lumière et les prédateurs, n'ose mordre qu'en bande"""
+    ouie = 0.5
+
+    def __init__(self, position: pygame.Vector2):
+        super().__init__("Rat", config.vieRat, config.vitesseRat, position, sprites.imagesMonstre("Rat"),
+                         config.ennemi_imgMort_path, rectCollision(config.tailleCollisionRat), pygame.Vector2(0, 1),
+                         config.degatRat, config.tempsEntreDeuxAttaqueRat, 4)
+        self.courageux = False
+        # Plus petit que les autres monstres
+        self.images = [pygame.transform.scale(image, (40, 40)) for image in self.images]
+
+    def attaqueAutorisee(self, contexte: ContexteIA) -> bool:
+        return self.courageux
+
+    def _comportement(self, contexte: ContexteIA, dt: float) -> tuple[pygame.Vector2, float]:
+        joueur = contexte.joueur.getPosition()
+        predateur = self._plusProcheMonstre(contexte, lambda autre: isinstance(autre, (Goule, Araignee)), 2.5)
+        if predateur is not None:
+            self.etat = FUITE
+            return self._fuir(contexte, predateur.getPosition()), self.speed
+        bande = sum(1 for autre in contexte.monstres
+                    if isinstance(autre, Rat) and not autre.estMort() and autre.getPosition().distance_to(self.getPosition()) < 2)
+        self.courageux = bande >= config.couragRat and not contexte.eclaire(self.getPosition())
+        distance = self.getPosition().distance_to(joueur)
+        if self.courageux and distance < 4:
+            self.etat = TRAQUE
+            return self._aller(contexte, joueur), self.speed
+        if distance < 2.5 or contexte.eclaire(self.getPosition()):
+            self.etat = FUITE
+            return self._fuir(contexte, joueur), self.speed
+        self.etat = ERRANCE
+        return self._errer(contexte), self.speed * 0.4
+
+
+class Goule(Ennemi):
+    """
+    Charognarde : dévore les cadavres et chasse les autres monstres. Elle ignore les joueurs,
+    sauf si on l'attaque ou si elle meurt de faim.
+    """
+    ouie = 0.6
+
+    def __init__(self, position: pygame.Vector2):
+        super().__init__("Goule", config.vieGoule, config.vitesseGoule, position, sprites.imagesMonstre("Goule"),
+                         config.ennemi_imgMort_path, rectCollision(config.tailleCollisionGoule), pygame.Vector2(0, 1),
+                         config.degatGoule, config.tempsEntreDeuxAttaqueGoule, 6)
+        self.faim = self.aleatoire.uniform(0, 20)
+        self.tempsColere = 0.0
+        self.cibleRepas = None
+
+    def mettreAJour(self, dt: float) -> None:
+        super().mettreAJour(dt)
+        self.faim += dt
+        self.tempsColere = max(0.0, self.tempsColere - dt)
+
+    def affamee(self) -> bool:
+        return self.faim > config.faimGoule
+
+    def hostile(self) -> bool:
+        return self.tempsColere > 0 or self.affamee()
+
+    def subirDegats(self, montant: int) -> None:
+        super().subirDegats(montant)
+        self.tempsColere = 15.0  # on l'a attaquée : elle s'en souviendra
+
+    def manger(self) -> None:
+        self.faim = 0.0
+        self.soigner(config.soinRepasGoule)
+
+    def chasse(self, autre: Ennemi) -> bool:
+        if super().chasse(autre):
+            return True
+        if isinstance(autre, (Goule, Gardien, Etranger)) or autre.estCharme():
+            return False
+        return isinstance(autre, Rat) or self.faim > 25 or autre.health < autre.healthMax * 0.5
+
+    def attaqueAutorisee(self, contexte: ContexteIA) -> bool:
+        return self.hostile()
+
+    def _comportement(self, contexte: ContexteIA, dt: float) -> tuple[pygame.Vector2, float]:
+        if self.hostile() and self.voit(contexte.joueur, contexte.grille):
+            self.etat = TRAQUE
+            return self._aller(contexte, contexte.joueur.getPosition()), self.speed * (1.25 if self.affamee() else 1)
+        # Un cadavre à portée : festin
+        cadavres = [pygame.Vector2(c) for c in contexte.cadavres if self.getPosition().distance_to(c) < 7]
+        if cadavres and self.faim > 5:
+            cible = min(cadavres, key=lambda c: self.getPosition().distance_to(c))
+            if self.getPosition().distance_to(cible) < 0.35:
+                self.etat = REPAS
+                self.cibleRepas = cible
+                self.signaler("repas")
+                return pygame.Vector2(), 0.0
+            self.etat = CHASSE
+            return self._aller(contexte, cible), self.speed
+        proie = self._plusProcheMonstre(contexte, self.chasse, 7)
+        if proie is not None:
+            self.etat = CHASSE
+            return self._aller(contexte, proie.getPosition()), self.speed * 1.15
+        if self.hostile():
+            return super()._comportement(contexte, dt)
+        self.etat = ERRANCE
+        return self._errer(contexte), self.speed * config.vitesseErrance
+
+
+class Gardien(Ennemi):
+    """Le boss du dernier chapitre : il charge, frappe le sol, appelle ses araignées et garde la clé"""
+    immuniseCharme = True
+    ouie = 1.0
+
+    def __init__(self, position: pygame.Vector2):
+        super().__init__("Gardien", config.vieGardien, config.vitesseGardien, position, sprites.imagesMonstre("Gardien"),
+                         config.ennemi_imgMort_path, rectCollision(config.tailleCollisionGardien), pygame.Vector2(0, 1),
+                         config.degatGardien, config.tempsEntreDeuxAttaqueGardien, 9)
+        self.images = [pygame.transform.scale(image, (120, 120)) for image in self.images]
+        self.tempsPreparation = 0.0
+        self.tempsCharge = 0.0
+        self.directionCharge = pygame.Vector2()
+        self.rechargeCharge = 3.0
+        self.rechargeOnde = config.rechargeOndeGardien
+        self.invocations = 0
+
+    def mettreAJour(self, dt: float) -> None:
+        super().mettreAJour(dt)
+        self.rechargeCharge = max(0.0, self.rechargeCharge - dt)
+        self.rechargeOnde = max(0.0, self.rechargeOnde - dt)
+
+    def enrage(self) -> bool:
+        return self.health < self.healthMax * 0.25
+
+    def etourdir(self, duree: float) -> None:
+        super().etourdir(duree * 0.25)  # un flash ne l'éblouit qu'un instant
+
+    def subirDegats(self, montant: int) -> None:
+        super().subirDegats(montant)
+        # Il appelle ses araignées à 66 % puis à 33 % de sa vie
+        while self.health > 0 and self.invocations < 2 and self.health < self.healthMax * (0.66 - 0.33 * self.invocations):
+            self.invocations += 1
+            self.signaler("invocation")
+
+    def _comportement(self, contexte: ContexteIA, dt: float) -> tuple[pygame.Vector2, float]:
+        joueur = contexte.joueur.getPosition()
+        vitesse = self.speed * (1.4 if self.enrage() else 1.0)
+        if self.etat == PREPARATION:
+            self.tempsPreparation -= dt
+            if self.tempsPreparation <= 0:
+                self.etat = CHARGE
+                self.tempsCharge = 1.3
+            return pygame.Vector2(), 0.0
+        if self.etat == CHARGE:
+            self.tempsCharge -= dt
+            if self.tempsCharge <= 0:
+                self.etat = TRAQUE
+                self.rechargeCharge = 2.5 if self.enrage() else 5.0
+            return self.directionCharge, config.vitesseChargeGardien
+        distance = self.getPosition().distance_to(joueur)
+        if distance < config.porteeOndeGardien and self.rechargeOnde <= 0:
+            self.rechargeOnde = config.rechargeOndeGardien * (0.6 if self.enrage() else 1)
+            self.signaler("onde")
+        if 2 < distance < 7 and self.rechargeCharge <= 0 and self.voit(contexte.joueur, contexte.grille):
+            self.etat = PREPARATION
+            self.tempsPreparation = config.dureePreparationCharge
+            self.directionCharge = (joueur - self.getPosition()).normalize()
+            return pygame.Vector2(), 0.0
+        self.etat = TRAQUE
+        return self._aller(contexte, joueur), vitesse
+
+
+class Etranger(Ennemi):
+    """
+    Silhouette encapuchonnée qui observe de loin. Inoffensive. Éclairez-la assez longtemps
+    et elle disparaît en laissant une rune ; approchez-la dans le noir et elle se dérobe.
+    """
+    immuniseCharme = True
+
+    def __init__(self, position: pygame.Vector2):
+        super().__init__("Etranger", 9999, 0, position, sprites.imagesMonstre("Etranger"), config.ennemi_imgMort_path,
+                         rectCollision(config.tailleCollisionEtranger), pygame.Vector2(0, 1), 0, 99, 0)
+        self.regard = 0.0
+        self.rune = 0
+
+    def estSilencieux(self) -> bool:
+        return True
+
+    def estTouchable(self) -> bool:
+        return False
+
+    def attaqueAutorisee(self, contexte: ContexteIA) -> bool:
+        return False
+
+    def etourdir(self, duree: float) -> None:
+        pass
+
+    def _comportement(self, contexte: ContexteIA, dt: float) -> tuple[pygame.Vector2, float]:
+        self.etat = GARDE
+        if contexte.eclaire(self.getPosition()):
+            self.regard += dt
+            if self.regard >= config.dureeRegardEtranger:
+                self.regard = -99.0
+                self.signaler("rune")
+        elif self.getPosition().distance_to(contexte.joueur.getPosition()) < 1.6 and self.regard >= 0:
+            self.signaler("fuite")
+        return pygame.Vector2(), 0.0
+
+
 TYPES_MONSTRES = {"Fantome": Fantome, "MonstreVert": MonstreVert, "Rodeur": Rodeur, "Hurleur": Hurleur,
-                  "Araignee": Araignee, "Mimique": Mimique, "Fouisseur": Fouisseur, "FeuFollet": FeuFollet}
+                  "Araignee": Araignee, "Mimique": Mimique, "Fouisseur": Fouisseur, "FeuFollet": FeuFollet,
+                  "Rat": Rat, "Goule": Goule, "Gardien": Gardien, "Etranger": Etranger}
 
 
 def nomType(ennemi: Ennemi) -> str:

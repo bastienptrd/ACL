@@ -1,6 +1,7 @@
 import sons
 from controller.gameController import GameController
 from controller.menuController import MenuController
+from model.campagne import Campagne
 from moteur.horloge import Horloge
 from moteur.scenes import Scene
 
@@ -54,18 +55,21 @@ class SceneMenu(Scene):
 class SceneJeu(Scene):
     """La partie en cours"""
 
-    def __init__(self, gameController: GameController, menuController: MenuController, horloge: Horloge) -> None:
+    def __init__(self, gameController: GameController, menuController: MenuController, horloge: Horloge,
+                 campagne: Campagne = None) -> None:
         super().__init__("jeu")
         self.__gameController = gameController
         self.__menuController = menuController
         self.__horloge = horloge
+        self.__campagne = campagne or Campagne()
 
     def entrer(self, depuis: str | None) -> None:
         if depuis == "pause":
             sons.reprendre()
         else:
             # Depuis le menu ou un écran de fin : nouvelle partie
-            self.__gameController.initialiserVariable(self.__menuController.recupererDifficulte())
+            self.__gameController.initialiserVariable(self.__menuController.recupererDifficulte(),
+                                                      classes=[self.__campagne.classe], chapitre=self.__campagne.chapitreJoue())
         self.__horloge.reprendre()
 
     def quitter(self, vers: str) -> None:

@@ -12,7 +12,7 @@ class SalonView:
         self.__menu = menuView
         self.boutonHeberger = Bouton("Héberger une partie", (0.5, 0.45), (380, 64), 40, None, sonClic)
         self.boutonRejoindre = Bouton("Rejoindre une partie", (0.5, 0.58), (380, 64), 40, None, sonClic)
-        self.boutonLancer = Bouton("Lancer la partie", (0.5, 0.8), (340, 64), 40, None, sonClic)
+        self.boutonLancer = Bouton("Lancer la partie", (0.5, 0.86), (340, 60), 40, None, sonClic)
         self.boutonConnexion = Bouton("Se connecter", (0.5, 0.62), (300, 60), 40, None, sonClic)
         self.boutonRetour = Bouton("Retour", (0.88, 0.92), (200, 56), 36, None, sonClic)
         self.__boutons = [self.boutonHeberger, self.boutonRejoindre, self.boutonLancer, self.boutonConnexion, self.boutonRetour]
@@ -31,7 +31,8 @@ class SalonView:
         self.boutonRejoindre.dessiner(ecran)
         self.boutonRetour.dessiner(ecran)
 
-    def dessinerHote(self, adresses: list[str], port: int, joueurs: list[str], erreur: str, difficulte: str) -> None:
+    def dessinerHote(self, adresses: list[str], port: int, joueurs: list[str], erreur: str, difficulte: str,
+                     reglages: list[str] = ()) -> None:
         self.__placer()
         ecran = self.__menu.recupScreen()
         self.__menu.dessinerFondEtTitre("Héberger")
@@ -41,8 +42,10 @@ class SalonView:
             self.__menu.dessinerTexte("Les autres joueurs tapent cette adresse :", 0.5, 0.36, 30, COULEUR_INFO)
             self.__menu.dessinerTexte("   ou   ".join(adresses), 0.5, 0.43, 54, COULEUR_OK)
             self.__menu.dessinerTexte(f"(port {port})  -  difficulté : {difficulte}", 0.5, 0.49, 26, COULEUR_INFO)
+            for k, ligne in enumerate(reglages):
+                self.__menu.dessinerTexte(ligne, 0.5, 0.54 + k * 0.04, 26, COULEUR_INFO)
             for k, nom in enumerate(joueurs):
-                self.__menu.dessinerTexte(nom, 0.5, 0.57 + k * 0.05, 34)
+                self.__menu.dessinerTexte(nom, 0.5, 0.67 + k * 0.035, 28)
             self.boutonLancer.dessiner(ecran)
         self.boutonRetour.dessiner(ecran)
 

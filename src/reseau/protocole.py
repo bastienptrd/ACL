@@ -4,7 +4,7 @@ Format des messages entre l'hôte et les clients : un objet JSON par ligne, sur 
 import json
 
 # Doit être identique chez l'hôte et les clients (sinon les messages ne correspondent plus)
-VERSION = "3.5.0"
+VERSION = "4.0.0"
 
 
 def encoder(message: dict) -> bytes:

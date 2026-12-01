@@ -116,12 +116,14 @@ touches = {
     "Flash": pygame.K_f,
     "Fusee": pygame.K_g,
     "Leurre": pygame.K_c,
+    "Pouvoir": pygame.K_a,
+    "Arme suivante": pygame.K_TAB,
     "Lampe haut": pygame.K_UP,
     "Lampe bas": pygame.K_DOWN,
     "Lampe gauche": pygame.K_LEFT,
     "Lampe droite": pygame.K_RIGHT,
 }
-nomsActions = {"Discretion": "Discrétion", "Fusee": "Fusée"}  # noms affichés (accents)
+nomsActions = {"Discretion": "Discrétion", "Fusee": "Fusée", "Arme suivante": "Arme"}  # noms affichés (accents)
 nombreTouchesParColonne = 6  # (13 touches : 3 colonnes)  # écran Commandes : les touches sont réparties en colonnes
 vitesseRotationLampe = 540  # vitesse à laquelle la lampe tourne vers la direction visée (degrés par seconde)
 # endregion
@@ -361,7 +363,7 @@ nombreFuseeDifficulte = [3, 2, 2]
 nombreLeurreDifficulte = [2, 2, 1]
 
 # Clé et sortie scellée
-tempsRamassageParType = {"cle": 0.25}
+tempsRamassageParType = {"cle": 0.25, "fragment": 0.4, "rune": 0.4, "arme": 0.6}
 dureeMessage = 3.5
 
 # Monstres : composition par difficulté (les araignées viennent par nids de plusieurs)
@@ -473,6 +475,212 @@ porteeBrume = 0.5  # multiplicateur de la portée des lampes
 mursSeisme = (2, 4)  # nombre de murs abattus
 objetsAubaine = 3
 touchePhenomeneDebug = pygame.K_p  # en mode test (Alt + D), déclenche le phénomène suivant
+# endregion
+
+# region GRANDE MISE A JOUR (classes, armes, histoire, écosystème, mystères)
+# Classes de personnage : statistiques, armes de départ et pouvoir spécial (touche Pouvoir)
+classes = {
+    "survivante": {
+        "nom": "La Survivante", "vie": 100, "vitesse": 1.0, "endurance": 100, "armes": ["revolver"],
+        "pouvoir": "instinct", "recharge": 25, "duree": 6, "couleur": (230, 210, 160),
+        "description": ["Équilibrée, elle a déjà survécu une fois.", "Pouvoir : Instinct - voit les yeux de tous les",
+                        "monstres de l'écran, même dans le noir."],
+    },
+    "boxeur": {
+        "nom": "Le Boxeur", "vie": 160, "vitesse": 0.9, "endurance": 90, "armes": ["poings"],
+        "pouvoir": "uppercut", "recharge": 12, "duree": 0, "couleur": (230, 90, 70),
+        "description": ["Encaisse tout, frappe fort. Ses poings valent", "un fusil. Pouvoir : Uppercut - assomme et",
+                        "projette tout ce qui l'entoure."],
+    },
+    "coureur": {
+        "nom": "Le Coureur", "vie": 75, "vitesse": 1.2, "endurance": 220, "armes": ["revolver"],
+        "pouvoir": "secondSouffle", "recharge": 18, "duree": 5, "couleur": (110, 200, 255),
+        "description": ["Marathonien, rapide et endurant, mais fragile.", "Pouvoir : Second souffle - sprint silencieux",
+                        "et sans fatigue pendant 5 secondes."],
+    },
+    "darren": {
+        "nom": "Darren", "vie": 100, "vitesse": 1.05, "endurance": 100, "armes": ["revolver"],
+        "pouvoir": "charme", "recharge": 16, "duree": 10, "couleur": (255, 130, 200),
+        "description": ["Il drague tout ce qui bouge. Même les monstres.", "Pouvoir : Baratin - charme le monstre en face :",
+                        "il le suit et se bat pour lui pendant 10 s."],
+    },
+    "medecin": {
+        "nom": "La Médecin", "vie": 90, "vitesse": 1.0, "endurance": 110, "armes": ["taser"],
+        "pouvoir": "soin", "recharge": 20, "duree": 0, "couleur": (140, 240, 150),
+        "description": ["Réanime deux fois plus vite. Son taser étourdit.", "Pouvoir : Trousse - soigne l'équipe autour",
+                        "d'elle et relève instantanément un allié à terre."],
+    },
+}
+ordreClasses = ["survivante", "boxeur", "coureur", "darren", "medecin"]
+porteeUppercut = 1.4
+degatsUppercut = 70
+dureeEtourdissementUppercut = 2.2
+forceUppercut = 7
+multiplicateurSecondSouffle = 1.6
+porteeCharme = 4.5
+soinTrousse = 45
+porteeTrousse = 2.6
+porteeInstinct = 14
+repliquesDarren = [
+    "T'as de beaux yeux, tu sais. Les huit.",
+    "Tu viens souvent dans ce labyrinthe ?",
+    "C'est ton sourire ou c'est tes crocs ?",
+    "Ton père est voleur ? Il a volé les étoiles... pour tes yeux globuleux.",
+    "On se serait pas déjà croisés dans un cauchemar ?",
+    "J'adore ton odeur de cave humide.",
+    "Je peux avoir ton numéro ? Ou ton grognement ?",
+    "Toi, t'es pas un monstre. T'es un canon.",
+]
+
+# Armes : dégâts par projectile, cadence (secondes entre deux tirs), capacité du chargeur, réserve,
+# rechargement, nombre de projectiles et dispersion (degrés), portée (cases), vitesse, bruit, effets
+armes = {
+    "poings": {"nom": "Poings", "degats": 30, "cadence": 0.38, "capacite": 0, "reserve": 0, "recharge": 0,
+               "projectiles": 0, "dispersion": 0, "portee": 0.8, "vitesse": 0, "bruit": 2, "corpsACorps": True,
+               "couleur": (240, 200, 170), "auto": False},
+    "revolver": {"nom": "Revolver", "degats": 25, "cadence": 0, "capacite": 6, "reserve": 18, "recharge": 2,
+                 "projectiles": 1, "dispersion": 0, "portee": 12, "vitesse": 5, "bruit": 9, "couleur": (255, 170, 80),
+                 "auto": False, "munitions": 6},
+    "fusilPompe": {"nom": "Fusil à pompe", "degats": 16, "cadence": 0.7, "capacite": 2, "reserve": 10, "recharge": 2.4,
+                   "projectiles": 6, "dispersion": 28, "portee": 3.5, "vitesse": 6, "bruit": 13, "couleur": (255, 200, 120),
+                   "auto": False, "recul": 3.5, "munitions": 4},
+    "mitraillette": {"nom": "Mitraillette", "degats": 9, "cadence": 0.08, "capacite": 30, "reserve": 60, "recharge": 2.5,
+                     "projectiles": 1, "dispersion": 7, "portee": 9, "vitesse": 7, "bruit": 10, "couleur": (255, 220, 120),
+                     "auto": True, "munitions": 30},
+    "arbalete": {"nom": "Arbalète", "degats": 80, "cadence": 0.3, "capacite": 1, "reserve": 8, "recharge": 1.4,
+                 "projectiles": 1, "dispersion": 0, "portee": 14, "vitesse": 8, "bruit": 1.5, "couleur": (200, 230, 255),
+                 "auto": False, "percant": True, "munitions": 4},
+    "taser": {"nom": "Taser", "degats": 6, "cadence": 0.4, "capacite": 3, "reserve": 9, "recharge": 2.2,
+              "projectiles": 1, "dispersion": 0, "portee": 3.5, "vitesse": 6, "bruit": 3, "couleur": (120, 200, 255),
+              "auto": False, "effet": "etourdir", "dureeEffet": 2.5, "munitions": 3},
+    "lanceFlammes": {"nom": "Lance-flammes", "degats": 5, "cadence": 0.05, "capacite": 60, "reserve": 60, "recharge": 3,
+                     "projectiles": 1, "dispersion": 14, "portee": 2.3, "vitesse": 4.5, "bruit": 6, "couleur": (255, 120, 30),
+                     "auto": True, "effet": "bruler", "dureeEffet": 3, "percant": True, "munitions": 30},
+}
+ordreArmes = ["poings", "revolver", "taser", "fusilPompe", "mitraillette", "arbalete", "lanceFlammes"]
+degatsBrulure = 8  # par seconde
+degatsPoingsBoxeur = 55
+armesTrouvablesDifficulte = [2, 2, 3]  # armes posées dans chaque labyrinthe
+
+# Réanimation et tir allié
+tempsReanimation = 3.0
+distanceReanimation = 0.9
+vieApresReanimation = 0.4  # part de la vie
+tempsSaignement = 45  # au-delà, un joueur à terre ne peut plus être relevé
+tirAllieParDefaut = False
+
+# Histoire : les chapitres, chacun dans un décor différent
+chapitres = [
+    {"titre": "Les Caves", "taille": (11, 11),
+     "monstres": {"Fantome": 2, "MonstreVert": 1, "Rat": 6, "Goule": 1, "Mimique": 1, "Etranger": 1},
+     "biome": {"sol": (255, 255, 255), "murs": (255, 255, 255), "ambiance": (5, 5, 9), "torche": (255, 150, 60)},
+     "intro": ["Vous vous réveillez sur un sol froid. Aucun souvenir de la veille.",
+               "Une seule chose est sûre : quelqu'un a fermé la porte derrière vous.",
+               "Au loin, des griffes grattent la pierre. Ce n'est pas un rat. Pas seulement."],
+     "fin": ["La trappe cède. En dessous, une odeur de vase monte des ténèbres.",
+             "Sur le mur, gravé à la hâte : « NE SUIS PAS LA LUMIÈRE BLEUE »."]},
+    {"titre": "Les Égouts", "taille": (13, 13),
+     "monstres": {"Rat": 10, "Araignee": 2, "Fouisseur": 1, "Mimique": 2, "Goule": 1, "MonstreVert": 1, "Etranger": 1},
+     "biome": {"sol": (170, 210, 160), "murs": (150, 190, 140), "ambiance": (4, 10, 6), "torche": (180, 255, 120)},
+     "intro": ["L'eau croupie vous monte aux chevilles. Quelque chose nage dessous.",
+               "Les rats fuient tous dans la même direction. Ils savent quelque chose.",
+               "Sur une plaque rouillée : « Niveau 2 - Accès réservé au Gardien »."],
+     "fin": ["Un escalier en colimaçon descend vers un froid qui n'est pas naturel.",
+             "Des noms sont gravés sur chaque marche. Le vôtre est sur la dernière."]},
+    {"titre": "La Crypte", "taille": (15, 15),
+     "monstres": {"Fantome": 4, "FeuFollet": 2, "Hurleur": 1, "Rat": 6, "Goule": 2, "Mimique": 1, "Etranger": 1},
+     "biome": {"sol": (170, 190, 230), "murs": (160, 175, 220), "ambiance": (4, 6, 14), "torche": (140, 180, 255)},
+     "intro": ["Des tombeaux à perte de vue. Certains sont ouverts. De l'intérieur.",
+               "Les feux follets dansent entre les dalles, comme s'ils vous attendaient.",
+               "Une voix chuchote votre prénom. Elle connaît aussi celui de vos amis."],
+     "fin": ["Derrière le dernier tombeau, la chaleur. Le bruit d'un marteau sur une enclume.",
+             "Quelqu'un, ou quelque chose, forge encore ici."]},
+    {"titre": "La Forge", "taille": (15, 15),
+     "monstres": {"Rodeur": 2, "Goule": 2, "MonstreVert": 2, "Araignee": 2, "Fouisseur": 1, "Rat": 6, "Hurleur": 1,
+                  "Etranger": 1},
+     "biome": {"sol": (255, 190, 160), "murs": (240, 160, 130), "ambiance": (14, 5, 2), "torche": (255, 110, 40)},
+     "intro": ["L'air brûle les poumons. Les murs suintent de métal fondu.",
+               "Ici, on forgeait les clés du labyrinthe. Et les chaînes de ceux qui s'y perdaient.",
+               "Le Gardien n'est plus très loin. Vous l'entendez respirer."],
+     "fin": ["Une dernière porte, immense, couverte de symboles.",
+             "Elle s'ouvre toute seule. Comme si on vous invitait."]},
+    {"titre": "Le Cœur", "taille": (17, 17),
+     "monstres": {"Gardien": 1, "Fantome": 2, "Rodeur": 1, "Goule": 2, "Rat": 8, "Araignee": 2, "FeuFollet": 1, "Etranger": 1},
+     "biome": {"sol": (220, 170, 255), "murs": (190, 140, 230), "ambiance": (9, 3, 14), "torche": (220, 120, 255)},
+     "intro": ["Le cœur du labyrinthe bat. Vous le sentez sous vos pieds.",
+               "Le Gardien garde la dernière clé. Il faudra la lui prendre.",
+               "« Tant que je vivrai, le labyrinthe vivra », gronde-t-il. Alors il mourra."],
+     "fin": ["Le Gardien s'effondre. Les murs se figent, puis s'effritent en silence.",
+             "Dehors, l'aube. Vous êtes libres. Pour cette fois.",
+             "Mais en partant, vous jurez avoir vu une silhouette vous faire signe..."],
+     "finSecrete": ["Les cinq runes s'illuminent dans votre poche. L'Étranger apparaît, sans visage.",
+                    "« Vous avez compris. Le labyrinthe n'a pas de gardien : il a des prisonniers. »",
+                    "Il retire sa capuche. C'est vous, plus vieux. Bien plus vieux.",
+                    "« Chaque fois que vous fuyez, vous recommencez. Cette fois, brisez la boucle. »",
+                    "Il brise les runes. Le labyrinthe hurle, puis se tait. Pour toujours.",
+                    "FIN VÉRITABLE"]},
+]
+
+# Mystères : fragments de journal (un par partie au plus) et runes laissées par l'Étranger
+fragments = [
+    "Jour 1. La porte s'est refermée seule. J'ai compté mes pas : 340. J'ai compté encore : 341.",
+    "Jour 3. Les rats ne m'attaquent pas. Ils me regardent. Ils attendent quelque chose.",
+    "Jour 4. La silhouette encapuchonnée était encore là. Quand je l'éclaire, elle disparaît.",
+    "Jour 6. J'ai trouvé une pierre gravée là où elle se tenait. Elle est tiède.",
+    "Jour 9. Les goules ne m'en veulent pas. Elles ont faim d'autres choses. Laissez-les manger.",
+    "Jour 12. Le Gardien n'est pas né ici. Il est arrivé comme nous. Il a juste cessé de chercher la sortie.",
+    "Jour 15. Cinq pierres. Une par étage. L'Étranger ne les donne qu'à ceux qui le regardent en face.",
+    "Jour 17. Mon reflet dans l'eau des égouts avait une capuche. Je n'en porte pas.",
+    "Jour 20. Les murs bougent quand la terre tremble. Le labyrinthe respire.",
+    "Jour 23. J'ai retrouvé mon propre journal, plus loin. Mon écriture. Des pages que je n'ai pas écrites.",
+    "Jour ??. Celui qui tue le Gardien avec les cinq pierres en poche verra la vérité.",
+    "Dernière page. Si tu lis ceci, c'est que tu as déjà été ici. Plus d'une fois.",
+]
+nombreRunes = 5
+nomsRunes = ["Œil", "Clé", "Serpent", "Spirale", "Couronne"]
+couleurFragment = (200, 160, 255)
+dureeLectureFragment = 9
+chanceEtranger = 0.55  # probabilité que l'Étranger hante une partie (s'il reste une rune à trouver ici)
+
+# Écosystème : rats (proies), goules (charognards et prédateurs), Gardien (boss), Étranger (mystère)
+vieRat = 10
+vitesseRat = 2.2
+degatRat = 3
+tempsEntreDeuxAttaqueRat = 0.8
+couragRat = 3  # les rats n'osent attaquer qu'en groupe d'au moins ce nombre
+ratsMax = 18
+intervalleNaissanceRats = 15
+tailleCollisionRat = (0.12, 0.1)
+couleurYeuxRat = (255, 60, 60)
+yeuxRat = [(0.62, 0.5)]
+
+vieGoule = 130
+vitesseGoule = 1.6
+degatGoule = 22
+degatGouleMonstres = 30
+tempsEntreDeuxAttaqueGoule = 1.0
+faimGoule = 70  # secondes sans manger avant qu'elle s'en prenne aux joueurs
+soinRepasGoule = 40
+dureeCadavre = 60
+tailleCollisionGoule = (0.2, 0.18)
+couleurYeuxGoule = (160, 255, 120)
+yeuxGoule = [(0.4, 0.3), (0.6, 0.3)]
+
+vieGardien = 900
+vitesseGardien = 1.0
+vitesseChargeGardien = 3.6
+degatGardien = 40
+tempsEntreDeuxAttaqueGardien = 1.2
+dureePreparationCharge = 0.8
+porteeOndeGardien = 2.6
+rechargeOndeGardien = 7
+tailleCollisionGardien = (0.36, 0.34)
+couleurYeuxGardien = (255, 40, 255)
+yeuxGardien = [(0.4, 0.3), (0.6, 0.3)]
+
+dureeRegardEtranger = 1.0  # temps à l'éclairer pour qu'il laisse sa rune
+tailleCollisionEtranger = (0.2, 0.2)
+dureeCharme = 10
 # endregion
 
 # region RESEAU

@@ -175,10 +175,99 @@ def synthetiser() -> dict:
             precedent = precedent * 0.985 + alea.uniform(-1, 1) * 0.015
             yield precedent * 18 * min(1.0, t * 3) * min(1.0, (2.5 - t) * 2)
 
-    fabriques = {"flash": flash, "fusee": fusee, "cri": cri, "cle": cle, "verrou": verrou,
+    def rat():
+        n = duree(1.0)
+        for i in range(n):
+            t = i / frequence
+            couine = (t * 2.5) % 1 < 0.12
+            yield math.sin(t * math.tau * (2600 + 500 * math.sin(t * 60))) * (0.25 if couine else 0.0)
+
+    def goule():
+        n = duree(2.0)
+        precedent = 0.0
+        for i in range(n):
+            t = i / frequence
+            precedent = precedent * 0.92 + alea.uniform(-1, 1) * 0.08
+            yield (precedent * 3 + math.sin(t * math.tau * 85) * 0.2) * (0.5 + 0.5 * math.sin(t * 4)) * min(1.0, t * 4) * min(1.0, (2 - t) * 4)
+
+    def gardien():
+        n = duree(2.5)
+        for i in range(n):
+            t = i / frequence
+            yield (math.sin(t * math.tau * 48) * 0.5 + math.sin(t * math.tau * 51) * 0.4) * (0.5 + 0.5 * math.sin(t * 2.4)) * min(1.0, t * 3) * min(1.0, (2.5 - t) * 3)
+
+    def poing():
+        n = duree(0.2)
+        for i in range(n):
+            t = i / frequence
+            yield (math.sin(t * math.tau * 110) * 0.7 + alea.uniform(-1, 1) * 0.3) * math.exp(-25 * t)
+
+    def uppercut():
+        n = duree(0.7)
+        for i in range(n):
+            t = i / frequence
+            yield (math.sin(t * math.tau * (160 - 120 * t)) * 0.8 + alea.uniform(-1, 1) * 0.3 * math.exp(-10 * t)) * math.exp(-4 * t)
+
+    def soin():
+        n = duree(1.0)
+        for i in range(n):
+            t = i / frequence
+            note = (523, 659, 784, 1046)[min(3, int(t * 6))]
+            yield math.sin(t * math.tau * note) * 0.3 * math.exp(-2 * (t % 0.17))
+
+    def charme():
+        n = duree(0.8)
+        for i in range(n):
+            t = i / frequence
+            f = 1200 + 900 * math.sin(min(1.0, t / 0.35) * math.pi / 2) if t < 0.35 else 1400 - 900 * (t - 0.35)
+            yield math.sin(t * math.tau * f) * 0.3 * min(1.0, (0.8 - t) * 6)
+
+    def souffle():
+        n = duree(0.9)
+        precedent = 0.0
+        for i in range(n):
+            t = i / frequence
+            precedent = precedent * 0.8 + alea.uniform(-1, 1) * 0.2
+            yield precedent * 1.5 * math.sin(t / 0.9 * math.pi)
+
+    def mystere():
+        n = duree(2.5)
+        for i in range(n):
+            t = i / frequence
+            yield (math.sin(t * math.tau * 330) + math.sin(t * math.tau * 466) * 0.7 + math.sin(t * math.tau * 622) * 0.4) * 0.15 * math.exp(-1.2 * t) * min(1.0, t * 20)
+
+    def taser():
+        n = duree(0.4)
+        for i in range(n):
+            t = i / frequence
+            yield (1 if math.sin(t * math.tau * 60) > 0 else -1) * alea.uniform(0.2, 0.5) * (1 - t / 0.4)
+
+    def arbalete():
+        n = duree(0.35)
+        for i in range(n):
+            t = i / frequence
+            yield math.sin(t * math.tau * 180) * 0.6 * math.exp(-12 * t) + alea.uniform(-1, 1) * 0.2 * math.exp(-40 * t)
+
+    def flamme():
+        n = duree(0.5)
+        precedent = 0.0
+        for i in range(n):
+            precedent = precedent * 0.85 + alea.uniform(-1, 1) * 0.15
+            yield precedent * 1.6 * min(1.0, i / (frequence * 0.05)) * min(1.0, (n - i) / (frequence * 0.1))
+
+    def reanimation():
+        n = duree(1.2)
+        for i in range(n):
+            t = i / frequence
+            yield math.sin(t * math.tau * (300 + 500 * t)) * 0.3 * min(1.0, (1.2 - t) * 3)
+
+    fabriques = {"Rat": rat, "Goule": goule, "Gardien": gardien, "poing": poing, "uppercut": uppercut, "soin": soin,
+                 "charme": charme, "souffle": souffle, "mystere": mystere, "taser": taser, "arbalete": arbalete,
+                 "flamme": flamme, "reanimation": reanimation}
+    fabriques.update({"flash": flash, "fusee": fusee, "cri": cri, "cle": cle, "verrou": verrou,
                  "Rodeur": rodeur, "Hurleur": hurleur, "Araignee": araignee, "Mimique": mimique,
                  "Fouisseur": fouisseur, "Feu follet": feuFollet, "devoilee": devoilee, "surgi": surgi,
-                 "volLumiere": volLumiere, "phenomene": phenomene, "seisme": seisme}
+                 "volLumiere": volLumiere, "phenomene": phenomene, "seisme": seisme})
     resultat = {}
     for nom, fabrique in fabriques.items():
         son = __creerSon(list(fabrique()))
@@ -189,7 +278,7 @@ def synthetiser() -> dict:
 
 
 # Sons joués en ramassant un objet (par défaut : le son qui porte le nom de l'objet)
-SONS_RAMASSAGE = {"fusee": "munition", "leurre": "munition"}
+SONS_RAMASSAGE = {"fusee": "munition", "leurre": "munition", "arme": "munition", "fragment": "cle", "rune": "cle"}
 
 
 def __surLeurreJoue(joueur, position, **_) -> None:
@@ -209,6 +298,20 @@ def __surSignalMonstre(ennemi, signal, **_) -> None:
         jouer("devoilee" if signal == "devoilee" else "surgi", max(0.2, 1 - distance / 8), cote(joueurLocal, ennemi))
 
 
+SONS_POUVOIRS = {"uppercut": "uppercut", "soin": "soin", "charme": "charme", "secondSouffle": "souffle", "instinct": "mystere"}
+
+
+def __surTir(arme="revolver", **_) -> None:
+    if arme == "lanceFlammes":
+        repeter("flamme")
+    elif arme in ("taser", "arbalete"):
+        jouer(arme)
+    elif arme == "mitraillette":
+        jouer("tir", 0.55)
+    else:
+        jouer("tir")
+
+
 def couperTout() -> None:
     if pygame.mixer.get_init():
         pygame.mixer.stop()
@@ -226,7 +329,14 @@ def reprendre() -> None:
 
 def abonner(bus) -> None:
     """Branche les sons sur les événements du jeu"""
-    bus.abonner(evenements.TIR, lambda **_: jouer("tir"))
+    bus.abonner(evenements.TIR, __surTir)
+    bus.abonner(evenements.COUP_POING, lambda **_: jouer("poing"))
+    bus.abonner(evenements.POUVOIR, lambda pouvoir, **_: jouer(SONS_POUVOIRS.get(pouvoir, "flash")))
+    bus.abonner(evenements.MONSTRE_CHARME, lambda **_: jouer("charme"))
+    bus.abonner(evenements.JOUEUR_REANIME, lambda **_: jouer("reanimation"))
+    bus.abonner(evenements.FRAGMENT_TROUVE, lambda **_: jouer("mystere"))
+    bus.abonner(evenements.RUNE_TROUVEE, lambda **_: jouer("mystere"))
+    bus.abonner(evenements.ARME_CHANGEE, lambda joueur=None, **_: personnel(joueur) and jouer("recharge", 0.5))
     bus.abonner(evenements.DERNIER_TIR, lambda joueur=None, **_: personnel(joueur) and jouer("dernier_tir"))
     bus.abonner(evenements.TIR_VIDE, lambda joueur=None, **_: personnel(joueur) and jouer("vide"))
     bus.abonner(evenements.RECHARGE_DEBUT, lambda joueur=None, **_: personnel(joueur) and jouer("recharge"))

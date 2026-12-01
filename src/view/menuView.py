@@ -100,6 +100,7 @@ class MenuView:
         self.__boutonParametre = Bouton("Paramètres", (0.85, 0.85), (260, 70), 30,
                                         config.bouton_parametre_path, sonClic)
         self.__boutonMultijoueur = Bouton("Multijoueur", (0.5, 0.8), (260, 60), 42, None, sonClic)
+        self.__boutonJournal = Bouton("Journal", (0.15, 0.85), (220, 56), 40, None, sonClic)
 
         # Boutons des paramètres
         self.__boutonAudio = Bouton("Audio", (0.5, 0.5), (260, 70), 48,
@@ -158,7 +159,7 @@ class MenuView:
             self.__boutonsCommande[action] = Bouton(action, (x, y), (largeur, 50), 36 if nombreColonnes <= 2 else 30, None, sonClic)
 
         self.__tousLesBoutons = [
-            self.__boutonJouer, self.__boutonQuitter, self.__boutonParametre, self.__boutonMultijoueur,
+            self.__boutonJouer, self.__boutonQuitter, self.__boutonParametre, self.__boutonMultijoueur, self.__boutonJournal,
             self.__boutonAudio, self.__boutonCommande, self.__boutonGameplay,
             self.__boutonMenu, self.__boutonRejouer,
             self.__boutonPlus,self.__boutonMoins,
@@ -173,6 +174,9 @@ class MenuView:
     # Accesseurs
     def getBoutonJouer(self):
         return self.__boutonJouer
+
+    def getBoutonJournal(self):
+        return self.__boutonJournal
 
     def getBoutonQuitter(self):
         return self.__boutonQuitter
@@ -310,6 +314,7 @@ class MenuView:
         self.__boutonQuitter.dessiner(self.__screen)
         self.__boutonParametre.dessiner(self.__screen)
         self.__boutonMultijoueur.dessiner(self.__screen)
+        self.__boutonJournal.dessiner(self.__screen)
         self.__boutonPlus.dessiner(self.__screen)
         self.__boutonMoins.dessiner(self.__screen)
         self.__dessinerTexte(config.nomsDifficulte[difficulte], 0.75, 0.40)

@@ -62,10 +62,32 @@ Toutes les touches se changent dans **Paramètres → Commandes**.
 | Flash (surcharge de la lampe)      | F                 |
 | Lancer une fusée éclairante        | G                 |
 | Lancer un leurre (boîte à musique) | C                 |
+| Pouvoir de la classe               | A                 |
+| Changer d'arme                     | Tab               |
 | Pause                              | Échap             |
 | Plein écran                        | F11               |
 
 Le but : trouver la clé, puis atteindre la sortie (le puits qui passe du rouge au vert).
+
+# HISTOIRE, CLASSES ET ARMES
+
+**Jouer** ouvre l'écran de préparation : on choisit sa classe (gauche / droite) et le chapitre (haut / bas), ou une partie libre.
+
+| Classe        | Points forts                   | Pouvoir (touche A)                                          |
+| ------------- | ------------------------------ | ----------------------------------------------------------- |
+| La Survivante | Équilibrée                     | Instinct : voit les yeux de tous les monstres               |
+| Le Boxeur     | Beaucoup de vie, gros poings   | Uppercut : assomme et projette tout autour                  |
+| Le Coureur    | Rapide, très endurant, fragile | Second souffle : sprint silencieux sans fatigue             |
+| Darren        | Le charmeur                    | Baratin : un monstre charmé se bat pour lui                 |
+| La Médecin    | Relève deux fois plus vite     | Trousse : soigne l'équipe et relève un allié instantanément |
+
+L'histoire compte 5 chapitres (Caves, Égouts, Crypte, Forge, Cœur), chacun avec son décor et ses monstres. Le dernier se termine par un combat contre le Gardien. Réussir un chapitre débloque le suivant.
+
+Les armes se trouvent dans le labyrinthe : revolver, taser (étourdit), fusil à pompe, mitraillette (automatique), arbalète (silencieuse, transperce) et lance-flammes (brûle). Les munitions ramassées remplissent toutes les armes.
+
+Le labyrinthe vit : les rats fuient seuls mais mordent en bande, les goules mangent les cadavres et chassent les autres monstres, les araignées dévorent les rats.
+
+Certains mystères demandent plusieurs parties : des pages de journal à retrouver et une silhouette qui laisse une rune quand on l'éclaire. Le **Journal** du menu principal garde tout ce qui a été découvert.
 
 # MULTIJOUEUR
 
@@ -74,9 +96,10 @@ Jusqu'à 4 joueurs en coopération, sur le même réseau : même Wi-Fi, ou parta
 1. Tout le monde a **la même version du jeu** (le même exécutable, ou le même commit).
 2. L'hôte choisit la difficulté, puis **Multijoueur → Héberger une partie**. Son adresse s'affiche en grand (par exemple `192.168.43.12`).
 3. Les autres joueurs : **Multijoueur → Rejoindre une partie**, tapent cette adresse puis Entrée.
-4. Quand tout le monde est dans la liste, l'hôte clique sur **Lancer la partie**.
+4. Chacun choisit sa classe dans le salon (gauche / droite). L'hôte choisit aussi le chapitre (haut / bas) et peut activer le **tir allié** (T).
+5. Quand tout le monde est dans la liste, l'hôte clique sur **Lancer la partie**.
 
-En jeu : chaque lampe a sa couleur et chaque joueur son numéro. Une flèche au bord de l'écran indique un coéquipier éloigné. La clé est commune à toute l'équipe, et la partie est perdue quand tout le monde est tombé. Échap ouvre un menu, mais le monde continue.
+En jeu : chaque lampe a sa couleur et chaque joueur son numéro. Une flèche au bord de l'écran indique un coéquipier éloigné. La clé est commune à toute l'équipe. Un joueur à terre se relève si un allié reste près de lui quelques secondes, avant qu'il ne se vide de son sang (45 s). La partie est perdue quand tout le monde est à terre. Échap ouvre un menu, mais le monde continue.
 
 Si « Rejoindre » n'aboutit pas :
 

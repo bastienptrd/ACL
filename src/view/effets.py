@@ -10,7 +10,8 @@ from view.particules import SystemeParticules
 # Couleurs des fluides des monstres : ectoplasme lumineux pour le fantôme, bave verte pour le monstre vert
 COULEURS_FLUIDES = {"Fantome": ((255, 170, 60), True), "Monstre vert": ((70, 150, 40), False),
                    "Mimique": ((150, 20, 35), False), "Fouisseur": ((110, 80, 50), False),
-                   "Feu follet": (config.couleurFeuFollet, True)}
+                   "Feu follet": (config.couleurFeuFollet, True), "Rat": ((110, 20, 20), False),
+                   "Goule": ((60, 90, 40), False), "Gardien": ((200, 60, 230), True)}
 
 
 class Effets:
@@ -44,6 +45,13 @@ class Effets:
         bus.abonner(evenements.SIGNAL_MONSTRE, self.__surSignalMonstre)
         bus.abonner(evenements.LAMPE_VOLEE, self.__surLampeVolee)
         bus.abonner(evenements.MUR_EFFONDRE, self.__surMurEffondre)
+        bus.abonner(evenements.POUVOIR, self.__surPouvoir)
+        bus.abonner(evenements.COUP_POING, self.__surCoupPoing)
+        bus.abonner(evenements.COMBAT_MONSTRES, self.__surCombat)
+        bus.abonner(evenements.JOUEUR_REANIME, self.__surReanimation)
+        bus.abonner(evenements.MONSTRE_CHARME, self.__surCharme)
+        bus.abonner(evenements.RUNE_TROUVEE, self.__surMystere)
+        bus.abonner(evenements.FRAGMENT_TROUVE, self.__surMystere)
 
     def reinitialiser(self) -> None:
         self.particules.vider()
@@ -62,8 +70,16 @@ class Effets:
             self.particules.emettre(x, y, math.cos(a) * v, math.sin(a) * v, vie * self.__aleatoire.uniform(0.6, 1.2),
                                     taille * self.__aleatoire.uniform(0.7, 1.3), couleur, emissive, frottement, gravite)
 
-    def __surTir(self, joueur, direction, **_) -> None:
+    def __surTir(self, joueur, direction, arme="revolver", **_) -> None:
         direction = pygame.Vector2(direction)
+        if arme == "lanceFlammes":
+            bouche = joueur.getPosition() + direction * 0.25
+            self.__gerbe(bouche.x, bouche.y, 3, 3.5, 0.3, 0.03, (255, 140, 40), True, math.atan2(direction.y, direction.x), 0.5, 2)
+            return
+        if arme == "taser":
+            bouche = joueur.getPosition() + direction * 0.22
+            self.__gerbe(bouche.x, bouche.y, 10, 2.5, 0.2, 0.015, (140, 210, 255), True, math.atan2(direction.y, direction.x), 1.2, 8)
+            return
         bouche = joueur.getPosition() + direction * 0.22
         self.__flashs.append([bouche.x, bouche.y, config.rayonFlashTir, config.couleurFlashTir, config.dureeFlashTir, config.dureeFlashTir])
         angle = math.atan2(direction.y, direction.x)
@@ -135,6 +151,40 @@ class Effets:
         self.__gerbe(position.x, position.y, 50, 3.0, 1.0, 0.04, (95, 88, 80), False, frottement=3, gravite=2.5)
         self.__gerbe(position.x, position.y, 25, 1.0, 1.6, 0.06, (60, 56, 52), False, frottement=1.5)
         self.__taches.append((position.x, position.y, (35, 32, 30), 0.3))
+
+    def __surPouvoir(self, joueur, pouvoir, position=None, **_) -> None:
+        position = joueur.getPosition()
+        couleur = config.classes[joueur.classe]["couleur"]
+        if pouvoir == "uppercut":
+            self.__ondes.append([position.x, position.y, config.porteeUppercut * 1.4, 0.0])
+            self.__gerbe(position.x, position.y, 40, 4, 0.5, 0.03, (255, 200, 150), True, frottement=5)
+            self.__flashs.append([position.x, position.y, 2.0, (255, 160, 120), 0.2, 0.2])
+        elif pouvoir == "soin":
+            self.__gerbe(position.x, position.y, 50, 2.0, 1.0, 0.025, (140, 255, 160), True, -math.pi / 2, 2.5, 2, -0.5)
+            self.__flashs.append([position.x, position.y, config.porteeTrousse, (120, 255, 150), 0.5, 0.5])
+        elif pouvoir in ("secondSouffle", "instinct"):
+            self.__gerbe(position.x, position.y, 25, 2.5, 0.6, 0.02, couleur, True, frottement=3)
+
+    def __surCoupPoing(self, joueur, position, **_) -> None:
+        self.__gerbe(position.x, position.y, 8, 2.0, 0.2, 0.02, (255, 230, 200), True, frottement=8)
+
+    def __surCombat(self, ennemi, cible, **_) -> None:
+        position = cible.getPosition()
+        self.__gerbe(position.x, position.y, 8, 1.5, 0.4, 0.025, (130, 20, 20), False, frottement=5, gravite=1.5)
+
+    def __surReanimation(self, joueur, **_) -> None:
+        position = joueur.getPosition()
+        self.__gerbe(position.x, position.y, 35, 2.2, 0.9, 0.025, (140, 255, 160), True, -math.pi / 2, 2.0, 2, -0.6)
+        self.__flashs.append([position.x, position.y, 1.6, (140, 255, 160), 0.4, 0.4])
+
+    def __surCharme(self, joueur, ennemi, **_) -> None:
+        position = ennemi.getPosition()
+        self.__gerbe(position.x, position.y, 25, 1.5, 1.0, 0.03, (255, 100, 190), True, -math.pi / 2, 2.0, 2, -0.4)
+
+    def __surMystere(self, joueur, **_) -> None:
+        position = joueur.getPosition()
+        self.__gerbe(position.x, position.y, 40, 1.8, 1.2, 0.025, config.couleurFragment, True, frottement=2, gravite=-0.3)
+        self.__flashs.append([position.x, position.y, 2.2, config.couleurFragment, 0.6, 0.6])
 
     def emettreFusees(self, dt: float, objets) -> None:
         """Étincelles qui jaillissent des fusées allumées"""

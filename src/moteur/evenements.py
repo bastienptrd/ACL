@@ -28,6 +28,15 @@ SIGNAL_MONSTRE = "signalMonstre"  # mimique dévoilée, fouisseur qui émerge, s
 LAMPE_VOLEE = "lampeVolee"
 PHENOMENE = "phenomene"
 MUR_EFFONDRE = "murEffondre"
+POUVOIR = "pouvoir"  # pouvoir de classe utilisé
+ARME_CHANGEE = "armeChangee"
+COUP_POING = "coupPoing"
+BULLE = "bulle"  # un joueur parle (les répliques de Darren)
+MONSTRE_CHARME = "monstreCharme"
+JOUEUR_REANIME = "joueurReanime"
+FRAGMENT_TROUVE = "fragmentTrouve"
+RUNE_TROUVEE = "runeTrouvee"
+COMBAT_MONSTRES = "combatMonstres"
 
 
 class BusEvenements:

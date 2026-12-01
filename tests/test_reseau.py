@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.abspath("src"))
 
 import config
 from controller.gameController import CLIENT, HOTE, GameController
-from model.Items import TypeItem
+from model.Items import Items, TypeItem
 from moteur import evenements
 from moteur.evenements import BusEvenements
 from moteur.horloge import Horloge
@@ -263,6 +263,24 @@ class TestPartieEnReseau(AvecDeuxJeux):
         self.assertEqual([e.name for e in self.jeuClient.recupEnnemis()], [e.name for e in self.jeuHote.recupEnnemis()])
         self.assertEqual(self.jeuClient.recupLabyrinthe().grille, self.jeuHote.recupLabyrinthe().grille)
         self.assertEqual(self.jeuClient.recupPhenomenes().actif(), "luneDeSang")
+        self.jeuClient.updateClient(1 / 60)
+        self.jeuClient.dessiner()
+
+    def test_classes_armes_et_chapitre_chez_le_client(self):
+        self.jeuHote.initialiserVariable(1, graine=8, nombreJoueurs=2, mode=HOTE, classes=["boxeur", "darren"], chapitre=2,
+                                         tirAllie=True)
+        self.hote.envoyer(1, dict(self.jeuHote.exporterDebut(), index=1))
+        debut = self.recevoirClient("debut")
+        self.jeuClient.initialiserClient(debut, debut["index"])
+        self.assertEqual([j.classe for j in self.jeuClient.recupJoueurs()], ["boxeur", "darren"])
+        self.assertEqual((self.jeuClient.recupChapitre(), self.jeuClient.tirAllie()), (2, True))
+
+        darren = self.jeuHote.recupJoueurs()[1]
+        darren.appliquerItem(Items(TypeItem.ARME, pygame.Vector2(), "arbalete"))
+        self.imageHote()
+        self.recevoirClient("etat")
+        self.jeuClient.appliquerEtat(self.interpolateur.etat())
+        self.assertEqual(self.jeuClient.recupJoueur().armeActuelle, "arbalete")
         self.jeuClient.updateClient(1 / 60)
         self.jeuClient.dessiner()
 

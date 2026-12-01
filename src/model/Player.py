@@ -2,21 +2,38 @@ import pygame, math
 
 import config
 from model.Character import Character
+from model.Entite import chargerImage
 from model.Items import Items, TypeItem
 from model.lampe import Lampe
 from model.visibilite import ecartAngle, lancerRayon
 
 
 class Player(Character):
-    def __init__(self, position: pygame.Vector2) -> None:
+    def __init__(self, position: pygame.Vector2, classe: str = "survivante") -> None:
 
         collisionRectJoueur = pygame.rect.Rect(0, 0, config.tailleCollisionJoueur[0] * config.tailleCaseRendu[0],
                                                config.tailleCollisionJoueur[1] * config.tailleCaseRendu[1])
-        super().__init__("Player", config.vieJoueur, config.vitesseJoueur, position, config.player_img_path,
+        self.classe = classe if classe in config.classes else "survivante"
+        infos = config.classes[self.classe]
+        vie = config.vieJoueur if self.classe == "survivante" else infos["vie"]
+        super().__init__("Player", vie, config.vitesseJoueur * infos["vitesse"], position, config.player_img_path,
                          collisionRectJoueur, pygame.Vector2(0, 1))
 
-        self.munition_total = config.nombreMaxBalles
-        self.munition_barillet = config.barrilet_capacity
+        # Armes : chargeur et réserve de chacune, et celle en main
+        self.armes: dict[str, list[int]] = {}
+        self.armeActuelle = infos["armes"][0]
+        for nom in infos["armes"]:
+            self.ajouterArme(nom)
+        self.armeActuelle = infos["armes"][0]
+        self.tempsAvantTir = 0.0
+
+        # Pouvoir de classe
+        self.rechargePouvoir = 0.0
+        self.tempsPouvoir = 0.0  # temps restant d'un pouvoir qui dure (second souffle, instinct)
+
+        # À terre (multijoueur) : réanimation par un allié avant de se vider de son sang
+        self.progressionReanimation = 0.0
+        self.tempsATerre = 0.0
 
         self.__directionAnimation = "down"
         self.directionVue = pygame.Vector2(0, 1)
@@ -28,7 +45,8 @@ class Player(Character):
         self.lampe = Lampe()
 
         # Nouvelles mécaniques : endurance, pouvoirs, inventaire, clé
-        self.endurance = float(config.enduranceMax)
+        self.enduranceMax = float(infos["endurance"])
+        self.endurance = self.enduranceMax
         self.__essouffle = False
         self.__tempsDepuisCourse = 0.0
         self.rechargeFlash = 0.0
@@ -37,12 +55,15 @@ class Player(Character):
         self.aCle = False
         self.__tempsDepuisReductionOpacite = 0.0
 
-        def charger_image(chemin):
-            image = pygame.image.load(chemin).convert_alpha()
+        teinte = None if self.classe == "survivante" else [int(255 - (255 - c) * 0.5) for c in infos["couleur"]]
 
-            return pygame.transform.scale(
-                image, config.tailleCharacter
-            )
+        def charger_image(chemin):
+            image = pygame.transform.scale(chargerImage(chemin), config.tailleCharacter)
+            if teinte is not None:
+                # Chaque classe a sa couleur : on la reconnaît d'un coup d'œil
+                image = image.copy()
+                image.fill(teinte, special_flags=pygame.BLEND_RGB_MULT)
+            return image
 
         # Animation vers le bas
         bas = [
@@ -172,6 +193,8 @@ class Player(Character):
         """
         :param court: True si le joueur court cette image (il doit aussi bouger)
         """
+        if court and self.tempsPouvoir > 0 and config.classes[self.classe]["pouvoir"] == "secondSouffle":
+            return  # second souffle : la course ne fatigue pas
         if court and self.peutCourir():
             self.endurance = max(0.0, self.endurance - config.consommationCourse * dt)
             self.__tempsDepuisCourse = 0.0
@@ -180,7 +203,7 @@ class Player(Character):
             return
         self.__tempsDepuisCourse += dt
         if self.__tempsDepuisCourse >= config.delaiRecuperationEndurance:
-            self.endurance = min(float(config.enduranceMax), self.endurance + config.recuperationEndurance * dt)
+            self.endurance = min(self.enduranceMax, self.endurance + config.recuperationEndurance * dt)
         if self.__essouffle and self.endurance >= config.enduranceMinCourse:
             self.__essouffle = False
 
@@ -202,6 +225,75 @@ class Player(Character):
 
     def mettreAJourPouvoirs(self, dt: float) -> None:
         self.rechargeFlash = max(0.0, self.rechargeFlash - dt)
+        self.rechargePouvoir = max(0.0, self.rechargePouvoir - dt)
+        self.tempsPouvoir = max(0.0, self.tempsPouvoir - dt)
+        self.tempsAvantTir = max(0.0, self.tempsAvantTir - dt)
+
+    # region Pouvoir de classe
+    def pouvoir(self) -> str:
+        return config.classes[self.classe]["pouvoir"]
+
+    def peutUtiliserPouvoir(self) -> bool:
+        return self.rechargePouvoir <= 0 and not self.estMort()
+
+    def utiliserPouvoir(self) -> bool:
+        if not self.peutUtiliserPouvoir():
+            return False
+        infos = config.classes[self.classe]
+        self.rechargePouvoir = infos["recharge"]
+        self.tempsPouvoir = infos["duree"]
+        return True
+
+    def pouvoirActif(self, nom: str) -> bool:
+        return self.tempsPouvoir > 0 and self.pouvoir() == nom
+    # endregion
+
+    # region Armes
+    def arme(self) -> dict:
+        return config.armes[self.armeActuelle]
+
+    def ajouterArme(self, nom: str) -> bool:
+        """
+        :return: True si c'est une nouvelle arme (sinon, on récupère ses munitions)
+        """
+        infos = config.armes[nom]
+        if nom in self.armes:
+            self.armes[nom][1] = min(infos["reserve"], self.armes[nom][1] + infos["capacite"])
+            return False
+        self.armes[nom] = [infos["capacite"], infos["reserve"]]
+        return True
+
+    def changerArme(self, sens: int = 1) -> str:
+        """Passe à l'arme suivante de l'inventaire (dans l'ordre des armes)"""
+        possedees = [nom for nom in config.ordreArmes if nom in self.armes]
+        if len(possedees) > 1:
+            index = possedees.index(self.armeActuelle) if self.armeActuelle in possedees else 0
+            self.armeActuelle = possedees[(index + sens) % len(possedees)]
+            self.__tempsRecharge = 0.0  # changer d'arme interrompt le rechargement
+        return self.armeActuelle
+
+    def capaciteArme(self) -> int:
+        return self.arme()["capacite"]
+
+    def estCorpsACorps(self) -> bool:
+        return self.arme().get("corpsACorps", False)
+
+    @property
+    def munition_barillet(self) -> int:
+        return self.armes[self.armeActuelle][0] if self.armeActuelle in self.armes else 0
+
+    @munition_barillet.setter
+    def munition_barillet(self, valeur: int) -> None:
+        self.armes.setdefault(self.armeActuelle, [0, 0])[0] = valeur
+
+    @property
+    def munition_total(self) -> int:
+        return self.armes[self.armeActuelle][1] if self.armeActuelle in self.armes else 0
+
+    @munition_total.setter
+    def munition_total(self, valeur: int) -> None:
+        self.armes.setdefault(self.armeActuelle, [0, 0])[1] = valeur
+    # endregion
     # endregion
 
     def augmenterOpacite(self) -> None:
@@ -214,7 +306,15 @@ class Player(Character):
         elif item.typeItem == TypeItem.PILE:
             self.augmenterOpacite()
         elif item.typeItem == TypeItem.MUNITION:
-            self.munition_total = min(self.munition_total + config.nombreBallesAjouterItem, config.nombreMaxBalles)
+            # Des munitions pour chaque arme à feu possédée
+            for nom, (chargeur, reserve) in self.armes.items():
+                infos = config.armes[nom]
+                if infos["capacite"] > 0:
+                    self.armes[nom][1] = min(reserve + infos.get("munitions", infos["capacite"]), infos["reserve"])
+        elif item.typeItem == TypeItem.ARME:
+            if self.ajouterArme(getattr(item, "variante", None) or "revolver"):
+                self.armeActuelle = item.variante
+                self.__tempsRecharge = 0.0
         elif item.typeItem == TypeItem.FUSEE:
             self.fusees += 1
         elif item.typeItem == TypeItem.LEURRE:
@@ -232,7 +332,8 @@ class Player(Character):
         return images[int(numeroImage)]
 
     def peutRecharger(self) -> bool:
-        return not self.enRecharge() and self.munition_total > 0 and self.munition_barillet < config.barrilet_capacity
+        return (self.capaciteArme() > 0 and not self.enRecharge() and self.munition_total > 0
+                and self.munition_barillet < self.capaciteArme())
 
     def commencerRecharge(self) -> bool:
         """
@@ -240,7 +341,7 @@ class Player(Character):
         """
         if not self.peutRecharger():
             return False
-        self.__tempsRecharge = config.temps_de_recharge
+        self.__tempsRecharge = self.arme()["recharge"]
         return True
 
     def enRecharge(self) -> bool:
@@ -250,7 +351,7 @@ class Player(Character):
         """0 : rechargement commencé (ou aucun), 1 : terminé"""
         if not self.enRecharge():
             return 0.0
-        return 1 - self.__tempsRecharge / config.temps_de_recharge
+        return 1 - self.__tempsRecharge / max(1e-6, self.arme()["recharge"])
 
     def mettreAJourRecharge(self, dt: float) -> bool:
         """
@@ -266,10 +367,11 @@ class Player(Character):
         return False
 
     def recharger(self):
-        besoin = config.barrilet_capacity - self.munition_barillet
+        capacite = self.capaciteArme()
+        besoin = capacite - self.munition_barillet
         if self.munition_total >= besoin:
-            self.munition_total -= config.barrilet_capacity - self.munition_barillet
-            self.munition_barillet = config.barrilet_capacity
+            self.munition_total -= besoin
+            self.munition_barillet = capacite
         else:
             self.munition_barillet += self.munition_total
             self.munition_total = 0

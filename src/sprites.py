@@ -139,6 +139,116 @@ def __feuFollet(image: int) -> pygame.Surface:
     return __agrandir(s)
 
 
+def __rat(image: int) -> pygame.Surface:
+    s = __nouvelle()
+    poil, rose = (95, 85, 80), (220, 150, 150)
+    pas = (-1, 1, 0)[image]
+    pygame.draw.ellipse(s, poil, (8, 16, 14, 9))  # corps
+    pygame.draw.polygon(s, poil, [(21, 17), (27, 20), (21, 23)])  # museau
+    pygame.draw.circle(s, rose, (27, 20), 1)
+    pygame.draw.circle(s, poil, (19, 15), 2)  # oreille
+    pygame.draw.line(s, rose, (8, 21), (2, 18 + pas), 1)  # queue
+    pygame.draw.line(s, rose, (2, 18 + pas), (0, 22), 1)
+    for x in (11, 18):
+        pygame.draw.line(s, (60, 52, 48), (x, 24), (x + pas, 27), 1)
+    return __agrandir(s)
+
+
+def __goule(image: int) -> pygame.Surface:
+    s = __nouvelle()
+    peau, sombre, sang = (120, 135, 105), (70, 80, 60), (110, 15, 20)
+    pas = (-1, 0, 1)[image]
+    # À quatre pattes, l'échine saillante
+    pygame.draw.ellipse(s, peau, (6, 12, 20, 12))
+    for x in range(9, 24, 3):
+        pygame.draw.circle(s, sombre, (x, 13), 1)
+    for x, d in ((8, pas), (13, -pas), (19, pas), (24, -pas)):
+        pygame.draw.line(s, sombre, (x, 22), (x + d, 30), 2)
+    # Tête basse et longue mâchoire
+    pygame.draw.ellipse(s, peau, (20, 9, 10, 10))
+    pygame.draw.line(s, sang, (23, 17), (30, 16), 2)
+    for k in range(3):
+        pygame.draw.line(s, (230, 225, 200), (24 + 2 * k, 16), (24 + 2 * k, 18), 1)
+    return __agrandir(s)
+
+
+def __gardien(image: int) -> pygame.Surface:
+    s = __nouvelle()
+    armure, chair, chaine = (60, 50, 70), (120, 70, 110), (150, 150, 160)
+    souffle = (0, 1, 0)[image]
+    pygame.draw.rect(s, armure, (7, 10 - souffle, 18, 18), border_radius=4)  # torse cuirassé
+    pygame.draw.rect(s, chair, (10, 13 - souffle, 12, 8))
+    for x in (4, 25):  # bras énormes
+        pygame.draw.rect(s, armure, (x, 12, 4, 13), border_radius=2)
+        pygame.draw.circle(s, chair, (x + 2, 27), 3)
+    pygame.draw.line(s, chaine, (6, 27), (3, 31), 1)
+    pygame.draw.line(s, chaine, (26, 27), (29, 31), 1)
+    pygame.draw.rect(s, armure, (11, 28, 4, 4))
+    pygame.draw.rect(s, armure, (17, 28, 4, 4))
+    # Heaume à cornes
+    pygame.draw.rect(s, (40, 34, 48), (11, 2 - souffle, 10, 9), border_radius=2)
+    pygame.draw.polygon(s, (200, 190, 170), [(11, 4), (6, 0), (10, 6)])
+    pygame.draw.polygon(s, (200, 190, 170), [(21, 4), (26, 0), (22, 6)])
+    pygame.draw.line(s, (255, 60, 255), (13, 6 - souffle), (19, 6 - souffle), 1)  # fente des yeux
+    return __agrandir(s)
+
+
+def __etranger(image: int) -> pygame.Surface:
+    s = __nouvelle()
+    cape = (25, 22, 30)
+    ondule = (0, 1, 0)[image]
+    pygame.draw.polygon(s, cape, [(16, 3), (24, 12), (26, 31 - ondule), (6, 31 + ondule - 1), (8, 12)])
+    pygame.draw.ellipse(s, (8, 6, 10), (12, 6, 8, 8))  # capuche vide
+    return __agrandir(s)
+
+
+def __fragment() -> pygame.Surface:
+    s = __nouvelle()
+    pygame.draw.polygon(s, (215, 200, 165), [(8, 7), (24, 6), (25, 25), (9, 26), (11, 17)])
+    for y in (11, 15, 19, 22):
+        pygame.draw.line(s, (120, 100, 80), (12, y), (22, y), 1)
+    return __agrandir(s)
+
+
+def __rune() -> pygame.Surface:
+    s = __nouvelle()
+    pygame.draw.ellipse(s, (90, 80, 110), (7, 9, 18, 15))
+    pygame.draw.lines(s, (220, 180, 255), False, [(12, 13), (16, 19), (20, 13), (16, 16)], 2)
+    return __agrandir(s)
+
+
+def __arme(nom: str) -> pygame.Surface:
+    s = __nouvelle()
+    metal, bois, sombre = (150, 150, 160), (120, 80, 45), (50, 50, 55)
+    if nom == "fusilPompe":
+        pygame.draw.rect(s, metal, (4, 14, 20, 3))
+        pygame.draw.rect(s, sombre, (8, 17, 10, 2))
+        pygame.draw.polygon(s, bois, [(22, 13), (29, 16), (29, 20), (22, 18)])
+    elif nom == "mitraillette":
+        pygame.draw.rect(s, sombre, (6, 13, 18, 5))
+        pygame.draw.rect(s, metal, (3, 14, 4, 2))
+        pygame.draw.rect(s, sombre, (13, 18, 3, 7))
+        pygame.draw.rect(s, sombre, (20, 17, 3, 5))
+    elif nom == "arbalete":
+        pygame.draw.rect(s, bois, (8, 15, 18, 3))
+        pygame.draw.arc(s, metal, (4, 6, 10, 20), -1.4, 1.4, 2)
+        pygame.draw.line(s, (220, 220, 220), (8, 7), (8, 25), 1)
+    elif nom == "taser":
+        pygame.draw.rect(s, (230, 200, 40), (9, 13, 13, 6), border_radius=2)
+        pygame.draw.rect(s, sombre, (16, 19, 4, 6))
+        pygame.draw.line(s, (120, 200, 255), (8, 14), (5, 12), 1)
+        pygame.draw.line(s, (120, 200, 255), (8, 17), (5, 19), 1)
+    elif nom == "lanceFlammes":
+        pygame.draw.rect(s, (180, 40, 30), (14, 10, 8, 14), border_radius=3)
+        pygame.draw.rect(s, metal, (4, 15, 12, 3))
+        pygame.draw.circle(s, (255, 140, 40), (4, 16), 2)
+    else:  # revolver
+        pygame.draw.rect(s, metal, (7, 14, 14, 3))
+        pygame.draw.circle(s, sombre, (19, 16), 3)
+        pygame.draw.polygon(s, bois, [(20, 17), (25, 17), (26, 24), (22, 24)])
+    return __agrandir(s)
+
+
 def __fusee() -> pygame.Surface:
     s = __nouvelle()
     pygame.draw.rect(s, (190, 30, 25), (13, 8, 6, 18), border_radius=2)
@@ -170,8 +280,9 @@ def __cle() -> pygame.Surface:
 
 
 __dessins = {"Rodeur": __rodeur, "Hurleur": __hurleur, "Araignee": __araignee, "Mimique": __mimique,
-             "Fouisseur": __fouisseur, "FeuFollet": __feuFollet}
-__objets = {"fusee": __fusee, "leurre": __leurre, "cle": __cle}
+             "Fouisseur": __fouisseur, "FeuFollet": __feuFollet, "Rat": __rat, "Goule": __goule,
+             "Gardien": __gardien, "Etranger": __etranger}
+__objets = {"fusee": __fusee, "leurre": __leurre, "cle": __cle, "fragment": __fragment, "rune": __rune}
 
 
 def imagesMonstre(nom: str) -> list[pygame.Surface]:
@@ -186,4 +297,11 @@ def imageObjet(nom: str) -> pygame.Surface:
     cle = ("objet", nom)
     if cle not in __cache:
         __cache[cle] = __objets[nom]()
+    return __cache[cle]
+
+
+def imageArme(nom: str) -> pygame.Surface:
+    cle = ("arme", nom)
+    if cle not in __cache:
+        __cache[cle] = __arme(nom)
     return __cache[cle]

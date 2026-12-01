@@ -29,7 +29,9 @@ class MenuController:
 
         if etat == "menu":
             if self.__vue.getBoutonJouer().gererEvenement(event):
-                return "jeu"
+                return "preparation"
+            if self.__vue.getBoutonJournal().gererEvenement(event):
+                return "journal"
             if self.__vue.getBoutonQuitter().gererEvenement(event):
                 return "quitter"
             if self.__vue.getBoutonParametre().gererEvenement(event):

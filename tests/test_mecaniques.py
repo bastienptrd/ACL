@@ -296,10 +296,11 @@ class TestPartieEtendue(AvecAffichage):
     def test_composition_des_monstres(self):
         composition = config.compositionMonstresDifficulte[2]
         attendus = sum(composition.values()) + composition["Araignee"] * (config.araigneesParNid - 1)
+        attendus += 4 + 2 * 2 + 1  # partie libre : une colonie de rats et une goule
         self.assertEqual(len(self.jeu.recupEnnemis()), attendus)
         noms = {ennemi.name for ennemi in self.jeu.recupEnnemis()}
         self.assertEqual(noms, {"Fantome", "Monstre vert", "Rodeur", "Hurleur", "Araignee", "Mimique", "Fouisseur",
-                                "Feu follet"})
+                                "Feu follet", "Rat", "Goule"})
 
     def test_monstres_loin_du_depart(self):
         champ = champDistances(self.jeu.recupLabyrinthe().grille, self.jeu.recupLabyrinthe().recupDebut())

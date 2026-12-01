@@ -20,13 +20,14 @@ def donneesParDefaut() -> dict:
             "derniereAdresse": config.derniereAdresse,
         },
         "progression": {"difficulte": 0},
+        "campagne": {},
         "meilleursTemps": {},
         "deblocages": [],
     }
 
 
 # Dictionnaires dont les clés sont libres (validées ailleurs) : on les reprend tels quels
-CLES_LIBRES = ("touches", "meilleursTemps")
+CLES_LIBRES = ("touches", "meilleursTemps", "campagne")
 
 
 def fusionner(base: dict, lu: dict) -> dict:
@@ -135,6 +136,12 @@ class Sauvegarde:
         if not isinstance(difficulte, int) or not 0 <= difficulte < len(config.tailleLabyrintheDifficulte):
             return 0
         return difficulte
+
+    def recupCampagne(self) -> dict:
+        return self.donnees.get("campagne", {})
+
+    def changerCampagne(self, donnees: dict) -> None:
+        self.donnees["campagne"] = dict(donnees)
 
     def changeDifficulte(self, difficulte: int) -> None:
         self.donnees["progression"]["difficulte"] = difficulte

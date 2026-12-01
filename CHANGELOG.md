@@ -2,6 +2,35 @@
 
 Toutes les évolutions du jeu, de la plus récente à la plus ancienne.
 
+## v4.0.0 - 2026-12-01
+
+La plus grosse mise à jour du jeu : une histoire en cinq chapitres, des classes, des armes, un labyrinthe qui vit et des mystères à percer au fil des parties.
+
+### Ajouté
+
+- Un écran de préparation, avant chaque partie, pour choisir sa classe et le chapitre (ou une partie libre).
+- Cinq classes, chacune avec sa couleur, ses statistiques, son arme de départ et un pouvoir (touche A) :
+  - La Survivante, équilibrée, avec l'Instinct qui révèle les yeux de tous les monstres.
+  - Le Boxeur, qui encaisse tout et se bat aux poings, avec un Uppercut qui assomme et projette tout autour de lui.
+  - Le Coureur, rapide et très endurant mais fragile, avec un Second souffle : un sprint silencieux et sans fatigue.
+  - Darren, qui drague tout ce qui bouge : son Baratin charme un monstre qui se bat pour lui pendant 10 secondes, avec une réplique à chaque fois.
+  - La Médecin, qui relève ses alliés deux fois plus vite, avec une Trousse qui soigne l'équipe et relève instantanément un allié à terre.
+- Sept armes : poings, revolver, taser qui étourdit, fusil à pompe, mitraillette automatique, arbalète silencieuse qui transperce et lance-flammes qui brûle. On les trouve dans le labyrinthe et on en change avec Tab.
+- Une histoire en cinq chapitres (Caves, Égouts, Crypte, Forge, Cœur), chacun avec ses couleurs, ses torches, ses monstres et son récit. Réussir un chapitre débloque le suivant.
+- Le Gardien, boss du dernier chapitre : il charge, frappe le sol, appelle ses araignées et garde la clé jusqu'à sa mort.
+- Le labyrinthe vit : les rats fuient seuls mais attaquent en bande et se reproduisent, les goules mangent les cadavres et chassent les autres monstres sans s'en prendre aux joueurs (sauf si on les attaque ou qu'elles meurent de faim), et les araignées dévorent les rats.
+- Des mystères à percer en plusieurs parties : des pages de journal cachées (une par partie) et une silhouette encapuchonnée qui laisse une rune quand on l'éclaire assez longtemps. Toutes les runes réunies changent la fin de l'histoire.
+- Un Journal, dans le menu principal, avec les pages et les runes trouvées.
+- En multijoueur, un joueur à terre peut être relevé par un allié qui reste près de lui, avant de se vider de son sang.
+- En multijoueur, chacun choisit sa classe dans le salon, l'hôte choisit le chapitre et peut activer le tir allié : les balles et les coups blessent aussi les coéquipiers.
+
+### Modifié
+
+- Les munitions ramassées remplissent toutes les armes que l'on porte.
+- Les objets spéciaux (armes, pages, runes) se ramassent presque instantanément.
+- Le jeu est plus fluide quand il y a beaucoup de monstres.
+- Les joueurs doivent avoir la version 4.0.0 pour jouer ensemble.
+
 ## v3.5.0 - 2026-12-01
 
 Le labyrinthe devient imprévisible : trois nouveaux monstres et des phénomènes étranges qui bouleversent la partie.

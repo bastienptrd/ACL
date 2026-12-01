@@ -25,7 +25,9 @@ from view.gameView import GameView
 # Modes de partie : seul, hôte d'une partie en réseau (il simule le monde), client (il affiche le monde reçu)
 SOLO, HOTE, CLIENT = "solo", "hote", "client"
 # Actions déclenchées par un appui (les autres, comme se déplacer, durent tant que la touche est enfoncée)
-ACTIONS_PONCTUELLES = ("Tirer", "Recharger", "Flash", "Fusee", "Leurre")
+ACTIONS_PONCTUELLES = ("Tirer", "Recharger", "Flash", "Fusee", "Leurre", "Pouvoir", "Arme suivante")
+# Armes qu'on peut trouver dans le labyrinthe
+ARMES_TROUVABLES = ("revolver", "taser", "fusilPompe", "mitraillette", "arbalete", "lanceFlammes")
 # Pendant le vertige, les directions sont inversées
 INVERSES = {"up": "down", "down": "up", "left": "right", "right": "left"}
 
@@ -57,6 +59,10 @@ def conseilsRencontre() -> dict[str, str]:
         "Mimique": f"Une mimique ! Méfiez-vous des objets... Un flash ({nomTouche('Flash')}) les démasque.",
         "Fouisseur": "Le sol remue... Quand il se fissure sous vos pieds, écartez-vous !",
         "Feu follet": f"Le feu follet vole la lumière des lampes. Seul un flash ({nomTouche('Flash')}) le dissipe.",
+        "Rat": "Des rats. Seuls, ils fuient. En bande, ils mordent.",
+        "Goule": "Une goule. Elle préfère les cadavres et les autres monstres... Ne la provoquez pas.",
+        "Gardien": "LE GARDIEN. Il garde la clé. Esquivez ses charges, fuyez quand il frappe le sol.",
+        "Etranger": "Une silhouette vous observe... Éclairez-la sans détourner la lampe.",
     }
 
 
@@ -99,6 +105,12 @@ class GameController:
         self.__phenomenes = Phenomenes()
         self.__decor : dict = {"torches": []}
         self.__mursOuverts : list[list[int]] = []  # murs abattus par les séismes (envoyés aux clients)
+        self.__cadavres : list[list] = []  # [position, temps restant] : la nourriture des goules
+        self.__tempsAvantNaissance = config.intervalleNaissanceRats
+        self.__chapitre : int | None = None  # chapitre de l'histoire (None : partie libre)
+        self.__tirAllie = False
+        self.__tirsMaintenus : dict[int, bool] = {}  # armes automatiques : la détente reste enfoncée
+        self.__campagne = None  # fragments et runes déjà trouvés (pour cacher les nouveaux)
         self.entreesLocalesActives = True  # False pendant le menu d'une partie en réseau (le monde continue)
 
         # Client : ce qu'il faut envoyer à l'hôte
@@ -113,11 +125,12 @@ class GameController:
         self.__compteurId += 1
         return self.__compteurId
 
-    def __creerJoueurs(self, nombre: int, depart: pygame.Vector2) -> None:
+    def __creerJoueurs(self, nombre: int, depart: pygame.Vector2, classes: list = None) -> None:
         self.__joueurs = []
+        classes = list(classes or [])
         for k in range(max(1, nombre)):
             decalage = pygame.Vector2(config.decalagesDepart[k % len(config.decalagesDepart)]) if nombre > 1 else pygame.Vector2()
-            self.__joueurs.append(Player(depart + decalage))
+            self.__joueurs.append(Player(depart + decalage, classes[k] if k < len(classes) else "survivante"))
         self.__player = self.__joueurs[self.__indexLocal]
 
     def __preparerMonde(self, positionInitiale: pygame.Vector2) -> None:
@@ -150,6 +163,10 @@ class GameController:
 
         self.__phenomenes = Phenomenes(self.__difficulte, self.__labyrinthe.recupGraine() * 13 + 5)
         self.__mursOuverts = []
+        self.__cadavres = []
+        self.__tirsMaintenus = {}
+        self.__tempsAvantNaissance = config.intervalleNaissanceRats
+        self.__vue.changerBiome(self.biome())
         self.__vue.changeGrille(grille)
         self.__decor = genererDecor(grille, self.__labyrinthe.recupGraine(), self.__difficulte)
         self.__vue.changerDecor(self.__decor)
@@ -161,18 +178,44 @@ class GameController:
             self.__mettreAJourLampe(index, 0)
         self.__contexte = self.__creerContexte()
 
-    def initialiserVariable(self, difficulte : int = 0, graine : int = None, nombreJoueurs : int = 1, mode : str = SOLO) -> None:
+    def definirCampagne(self, campagne) -> None:
+        """Ce que les joueurs ont déjà découvert : on ne cache que les fragments et runes manquants"""
+        self.__campagne = campagne
+
+    def __composition(self, difficulte: int) -> dict:
+        if self.__chapitre is None:
+            composition = dict(config.compositionMonstresDifficulte[difficulte])
+            composition.update({"Rat": 4 + 2 * difficulte, "Goule": 1})
+            return composition
+        composition = {}
+        for nom, nombre in config.chapitres[self.__chapitre]["monstres"].items():
+            if nom not in ("Gardien", "Etranger") and nombre > 0:
+                nombre = max(1, nombre + (difficulte - 1) * (2 if nom == "Rat" else 1))
+            composition[nom] = nombre
+        return composition
+
+    def initialiserVariable(self, difficulte : int = 0, graine : int = None, nombreJoueurs : int = 1, mode : str = SOLO,
+                            classes : list = None, chapitre : int = None, tirAllie : bool = False) -> None:
         """
         Nouvelle partie simulée sur cet ordinateur (seul ou en hôte d'une partie en réseau)
         :param difficulte: Entier représentant la difficulté
         :param graine: Graine du labyrinthe (aléatoire si None)
         :param nombreJoueurs: nombre de joueurs (le joueur 0 est celui de cet ordinateur)
+        :param classes: classe de chaque joueur
+        :param chapitre: chapitre de l'histoire (None : partie libre)
+        :param tirAllie: les balles blessent aussi les coéquipiers
         """
         self.__mode = mode
         self.__indexLocal = 0
         self.__difficulte = difficulte
+        self.__chapitre = chapitre if chapitre is not None and 0 <= chapitre < len(config.chapitres) else None
+        self.__tirAllie = bool(tirAllie)
         # initialisation du Labyrinthe (avec des boucles pour pouvoir semer les monstres)
-        tailleLabyrintheX, tailleLabyrintheY = config.tailleLabyrintheDifficulte[difficulte]
+        if self.__chapitre is None:
+            tailleLabyrintheX, tailleLabyrintheY = config.tailleLabyrintheDifficulte[difficulte]
+        else:
+            largeur, hauteur = config.chapitres[self.__chapitre]["taille"]
+            tailleLabyrintheX, tailleLabyrintheY = max(9, largeur + 2 * (difficulte - 1)), max(9, hauteur + 2 * (difficulte - 1))
         self.__labyrinthe = Maze(tailleLabyrintheX, tailleLabyrintheY, graine)
         self.__labyrinthe.creerLabyrinthe()
         self.__labyrinthe.remplacerMurObstacles(config.nombreObstacle)
@@ -185,7 +228,7 @@ class GameController:
         finLabytinthe = self.__labyrinthe.recupFin()
         # + 0.5 pour placer le personnage au centre de la case
         positionInitiale = pygame.Vector2(debutLabyrinthe) + pygame.Vector2(0.5, 0.5)
-        self.__creerJoueurs(nombreJoueurs, positionInitiale)
+        self.__creerJoueurs(nombreJoueurs, positionInitiale, classes)
 
         # Les monstres apparaissent loin du départ (en distance de marche)
         champDepart = cartes.depuis(debutLabyrinthe)
@@ -194,24 +237,44 @@ class GameController:
         lointaines = [c for c in sol if champDepart[c[0]][c[1]] >= config.distanceApparitionMin and c != finLabytinthe]
         aleatoire.shuffle(lointaines)
         self.__descriptionMonstres = []
-        for nom, nombre in config.compositionMonstresDifficulte[difficulte].items():
+        composition = self.__composition(difficulte)
+        campagne = self.__campagne
+        rune = self.__chapitre if self.__chapitre is not None and self.__chapitre < config.nombreRunes else None
+        if "Etranger" in composition and (rune is None or (campagne is not None and rune in campagne.runes)
+                                          or aleatoire.random() > config.chanceEtranger):
+            composition["Etranger"] = 0  # l'Étranger ne hante pas toutes les parties
+        for nom, nombre in composition.items():
             for _ in range(nombre):
                 if not lointaines:
                     break
-                if nom == "Rodeur":
+                if nom in ("Rodeur", "Gardien", "Etranger"):
                     # Le rôdeur part du plus loin possible : il viendra à vous
                     lointaines.sort(key=lambda c: champDepart[c[0]][c[1]])
                     x, y = lointaines.pop()
                     aleatoire.shuffle(lointaines)
                 else:
                     x, y = lointaines.pop()
-                if nom == "Araignee":
-                    for k in range(config.araigneesParNid):
-                        angle = k * math.tau / config.araigneesParNid
+                if nom in ("Araignee", "Rat"):
+                    # Les araignées viennent en nid, les rats en bande
+                    taille = config.araigneesParNid if nom == "Araignee" else min(3, nombre)
+                    for k in range(taille):
+                        angle = k * math.tau / taille
                         self.__descriptionMonstres.append([nom, x + 0.5 + 0.2 * math.cos(angle), y + 0.5 + 0.2 * math.sin(angle)])
+                    if nom == "Rat":
+                        break  # une seule bande par case : les rats suivants vont ailleurs
                 else:
                     self.__descriptionMonstres.append([nom, x + 0.5, y + 0.5])
+            if nom == "Rat":
+                restants = composition[nom] - min(3, composition[nom])
+                while restants > 0 and lointaines:
+                    x, y = lointaines.pop()
+                    for k in range(min(3, restants)):
+                        self.__descriptionMonstres.append([nom, x + 0.3 + 0.2 * k, y + 0.5])
+                    restants -= 3
         self.__listEnnemi = [TYPES_MONSTRES[nom](pygame.Vector2(x, y)) for nom, x, y in self.__descriptionMonstres]
+        for ennemi in self.__listEnnemi:
+            if isinstance(ennemi, Etranger):
+                ennemi.rune = rune
 
         # Création des items
         typesItems = ([TypeItem.BANDAGE] * config.nombreBandageDifficulte[difficulte] + [TypeItem.PILE] * config.nombrePileDifficulte[difficulte]
@@ -222,16 +285,31 @@ class GameController:
         candidatesCle = [c for c in sol if c not in (debutLabyrinthe, finLabytinthe) and grille[c[0]][c[1]] == config.caseVide]
         candidatesCle.sort(key=lambda c: min(champDepart[c[0]][c[1]], champFin[c[0]][c[1]]), reverse=True)
         caseCle = aleatoire.choice(candidatesCle[:max(1, len(candidatesCle) // 6)])
-        self.__listItems = [Items(TypeItem.CLE, pygame.Vector2(caseCle) + pygame.Vector2(0.5, 0.5))]
+        gardien = any(isinstance(ennemi, Gardien) for ennemi in self.__listEnnemi)
+        # Avec le Gardien, c'est lui qui a la clé : il faudra la lui prendre
+        self.__listItems = [] if gardien else [Items(TypeItem.CLE, pygame.Vector2(caseCle) + pygame.Vector2(0.5, 0.5))]
+
+        # Armes à trouver, et peut-être une page du journal (une par partie au plus)
+        speciaux = [Items(TypeItem.ARME, pygame.Vector2(), aleatoire.choice(ARMES_TROUVABLES))
+                    for _ in range(config.armesTrouvablesDifficulte[difficulte])]
+        fragment = campagne.fragmentManquant() if campagne is not None else 0
+        if fragment is not None:
+            speciaux.append(Items(TypeItem.FRAGMENT, pygame.Vector2(), fragment))
+        typesItems = [(typeItem, None) for typeItem in typesItems] + [(item.typeItem, item.variante) for item in speciaux]
 
         casesItems = [c for c in self.__labyrinthe.choisirCaseItems(len(typesItems) + 1) if c != caseCle][:len(typesItems)]
-        for typeItem, (x, y) in zip(typesItems, casesItems):
-            self.__listItems.append(Items(typeItem, pygame.Vector2(x + 0.5, y + 0.5)))
+        for (typeItem, variante), (x, y) in zip(typesItems, casesItems):
+            self.__listItems.append(Items(typeItem, pygame.Vector2(x + 0.5, y + 0.5), variante))
         for item in self.__listItems:
             item.id = self.__nouvelId()
 
         self.__preparerMonde(positionInitiale)
-        self.__bus.publier(evenements.MESSAGE, texte="La sortie est scellée. Trouvez la clé.")
+        if gardien:
+            self.__bus.publier(evenements.MESSAGE, texte="Le Gardien a la clé. Il faudra la lui arracher.")
+        elif self.__chapitre is not None:
+            self.__bus.publier(evenements.MESSAGE, texte=f"Chapitre {self.__chapitre + 1} : {config.chapitres[self.__chapitre]['titre']}. Trouvez la clé.")
+        else:
+            self.__bus.publier(evenements.MESSAGE, texte="La sortie est scellée. Trouvez la clé.")
 
     def exporterDebut(self) -> dict:
         """Tout ce qu'un client doit savoir pour construire la même partie"""
@@ -239,18 +317,22 @@ class GameController:
         return {"t": "debut", "graine": labyrinthe.recupGraine(), "difficulte": self.__difficulte,
                 "nombreJoueurs": len(self.__joueurs), "grille": labyrinthe.grille,
                 "debutCase": list(labyrinthe.recupDebut()), "finCase": list(labyrinthe.recupFin()),
-                "monstres": [[nom, arrondi(x), arrondi(y)] for nom, x, y in self.__descriptionMonstres]}
+                "monstres": [[nom, arrondi(x), arrondi(y)] for nom, x, y in self.__descriptionMonstres],
+                "classes": [joueur.classe for joueur in self.__joueurs], "chapitre": self.__chapitre,
+                "tirAllie": self.__tirAllie}
 
     def initialiserClient(self, debut: dict, indexLocal: int) -> None:
         """Construit la partie envoyée par l'hôte : ce client ne simule pas, il affiche et envoie ses mouvements"""
         self.__mode = CLIENT
         self.__indexLocal = indexLocal
         self.__difficulte = debut["difficulte"]
+        self.__chapitre = debut.get("chapitre")
+        self.__tirAllie = bool(debut.get("tirAllie", False))
         grille = [list(colonne) for colonne in debut["grille"]]
         self.__labyrinthe = Maze(len(grille), len(grille[0]), debut["graine"], tuple(debut["debutCase"]), tuple(debut["finCase"]))
         self.__labyrinthe.grille = grille
         positionInitiale = pygame.Vector2(debut["debutCase"]) + pygame.Vector2(0.5, 0.5)
-        self.__creerJoueurs(debut["nombreJoueurs"], positionInitiale)
+        self.__creerJoueurs(debut["nombreJoueurs"], positionInitiale, debut.get("classes"))
         self.__descriptionMonstres = [list(monstre) for monstre in debut["monstres"]]
         self.__listEnnemi = [TYPES_MONSTRES[nom](pygame.Vector2(x, y)) for nom, x, y in self.__descriptionMonstres]
         self.__listItems = []
@@ -290,6 +372,20 @@ class GameController:
 
     def recupBruits(self) -> list:
         return [(position, rayon) for position, rayon, _ in self.__bruits]
+
+    def recupChapitre(self) -> int | None:
+        return self.__chapitre
+
+    def tirAllie(self) -> bool:
+        return self.__tirAllie
+
+    def recupCadavres(self) -> list:
+        return [position for position, _ in self.__cadavres]
+
+    def biome(self) -> dict:
+        if self.__chapitre is None:
+            return config.chapitres[0]["biome"]
+        return config.chapitres[self.__chapitre]["biome"]
 
     def recupDifficulte(self) -> int:
         return self.__difficulte
@@ -338,6 +434,12 @@ class GameController:
                 "sortieOuverte": self.__player.aCle,
                 "phenomene": (self.__phenomenes.actif(), self.__phenomenes.progression(), self.__phenomenes.restant()),
                 "lueursMonstres": lueurs,
+                "instinct": self.__player.pouvoirActif("instinct"),
+                "aTerre": [(joueur.getPosition(), joueur.progressionReanimation / config.tempsReanimation,
+                            1 - joueur.tempsATerre / config.tempsSaignement)
+                           for joueur in self.__joueurs if joueur.estMort() and len(self.__joueurs) > 1],
+                "boss": next((ennemi for ennemi in self.__listEnnemi if isinstance(ennemi, Gardien) and not ennemi.estMort()
+                              and ennemi.getPosition().distance_to(self.__player.getPosition()) < 9), None),
                 "temps": self.__horloge.maintenant()}
 
     def recupStatistiques(self) -> dict:
@@ -352,9 +454,11 @@ class GameController:
         # Le coup se sent : le monstre recule et, seul, le jeu marque un très court arrêt
         if self.__mode == CLIENT:
             return
+        if joueur is None:
+            return
         ennemi.repousser(ennemi.getPosition() - joueur.getPosition(), config.forceRecul)
-        if self.__mode == SOLO:
-            self.__arretImpact = config.dureeArretImpact
+        if self.__mode == SOLO and joueur is self.__player:
+            self.__arretImpact = config.dureeArretImpact  # seulement pour les coups du joueur, pas les combats de monstres
 
     def __mettreAJourLampe(self, index: int, dt, simuler: bool = True) -> None:
         """
@@ -456,6 +560,9 @@ class GameController:
         court = bool(actives) and not discret and touches[config.touches["Courir"]] and self.__player.peutCourir()
         self.__player.mettreAJourEndurance(dt, court)
         facteur = config.multiplicateurCourse if court else config.multiplicateurDiscretion if discret else 1.0
+        souffle = self.__player.pouvoirActif("secondSouffle")
+        if souffle:
+            facteur *= config.multiplicateurSecondSouffle  # second souffle du coureur : vite et sans bruit
 
         # En diagonale, chaque axe avance de 1/√2 : même vitesse que tout droit
         dtAxe = dt * facteur / math.sqrt(2) if demande.x != 0 and demande.y != 0 else dt * facteur
@@ -478,7 +585,7 @@ class GameController:
             self.__tempsAvantPas -= dt
             if self.__tempsAvantPas <= 0:
                 self.__tempsAvantPas = config.intervalleBruitPas
-                if not discret:
+                if not discret and not souffle:
                     self.faireDuBruit(self.__player.getPosition(), config.bruitCourse if court else config.bruitMarche, visible=court)
         self.__player.mettreAJourAnimation(dt * facteur)
         self.__statistiques["distance"] += self.__player.getPosition().distance_to(positionDepart)
@@ -514,18 +621,156 @@ class GameController:
             self.__lancer(joueur, "fusee")
         elif action == "Leurre":
             self.__lancer(joueur, "leurre")
+        elif action == "Pouvoir":
+            self.utiliserPouvoir(joueur)
+        elif action == "Arme suivante":
+            joueur.changerArme()
+            self.__bus.publier(evenements.ARME_CHANGEE, joueur=joueur, arme=joueur.armeActuelle)
 
     def __tirer(self, joueur: Player) -> None:
-        if joueur.munition_barillet != 0:
-            joueur.munition_barillet -= 1
-            self.__bulletList.append(Bullet(joueur.getPosition(), joueur.directionVue))
-            self.__statistiques["tirs"] += 1
-            self.__bus.publier(evenements.TIR, joueur=joueur, direction=pygame.Vector2(joueur.directionVue))
-            self.faireDuBruit(joueur.getPosition(), config.bruitTir)
-            if joueur.munition_barillet == 0:
-                self.__bus.publier(evenements.DERNIER_TIR, joueur=joueur)
-        else:
+        if joueur.tempsAvantTir > 0:
+            return
+        arme = joueur.arme()
+        if joueur.estCorpsACorps():
+            joueur.tempsAvantTir = arme["cadence"]
+            self.__frapper(joueur)
+            return
+        if joueur.munition_barillet == 0:
             self.__bus.publier(evenements.TIR_VIDE, joueur=joueur)
+            return
+        joueur.munition_barillet -= 1
+        joueur.tempsAvantTir = arme["cadence"]
+        position = joueur.getPosition()
+        for k in range(max(1, arme["projectiles"])):
+            # Plombs du fusil à pompe en éventail, légère imprécision des armes automatiques
+            ecart = 0.0
+            if arme["dispersion"]:
+                if arme["projectiles"] > 1:
+                    ecart = -arme["dispersion"] / 2 + arme["dispersion"] * k / (arme["projectiles"] - 1)
+                ecart += random.uniform(-arme["dispersion"], arme["dispersion"]) * 0.15
+            self.__bulletList.append(Bullet(position, joueur.directionVue.rotate(ecart), joueur.armeActuelle, joueur))
+        self.__statistiques["tirs"] += 1
+        self.__bus.publier(evenements.TIR, joueur=joueur, direction=pygame.Vector2(joueur.directionVue), arme=joueur.armeActuelle)
+        self.faireDuBruit(position, arme["bruit"] if joueur.armeActuelle != "revolver" else config.bruitTir,
+                          visible=arme["bruit"] > 3)
+        if joueur.munition_barillet == 0:
+            self.__bus.publier(evenements.DERNIER_TIR, joueur=joueur)
+
+    def __frapper(self, joueur: Player) -> None:
+        """Coup de poing : touche ce qui est juste devant"""
+        degats = config.degatsPoingsBoxeur if joueur.classe == "boxeur" else joueur.arme()["degats"]
+        portee = joueur.arme()["portee"]
+        position = joueur.getPosition()
+        devant = position + joueur.directionVue * portee * 0.6
+        self.__bus.publier(evenements.COUP_POING, joueur=joueur, position=devant)
+        self.faireDuBruit(position, joueur.arme()["bruit"], visible=False)
+        for ennemi in self.__listEnnemi:
+            if ennemi.estMort() or not ennemi.estTouchable() or ennemi.getPosition().distance_to(devant) > portee * 0.75:
+                continue
+            ennemi.repousser(ennemi.getPosition() - position, config.forceRecul * 1.6)
+            self.__blesser(joueur, ennemi, degats)
+        if self.__tirAllie:
+            for autre in self.__vivants():
+                if autre is not joueur and autre.getPosition().distance_to(devant) < portee * 0.75:
+                    self.__blesserJoueur(autre, degats // 2, joueur)
+
+    def utiliserPouvoir(self, joueur: Player = None) -> bool:
+        """Pouvoir de la classe du joueur (touche Pouvoir)"""
+        joueur = joueur or self.__player
+        if not joueur.utiliserPouvoir():
+            self.__bus.publier(evenements.POUVOIR_INDISPONIBLE, joueur=joueur)
+            return False
+        pouvoir = joueur.pouvoir()
+        position = joueur.getPosition()
+        self.__bus.publier(evenements.POUVOIR, joueur=joueur, pouvoir=pouvoir, position=position)
+        if pouvoir == "uppercut":
+            self.faireDuBruit(position, 6)
+            for ennemi in self.__listEnnemi:
+                if ennemi.estMort() or not ennemi.estTouchable() or ennemi.getPosition().distance_to(position) > config.porteeUppercut:
+                    continue
+                ennemi.etourdir(config.dureeEtourdissementUppercut)
+                ennemi.repousser(ennemi.getPosition() - position, config.forceUppercut)
+                self.__blesser(joueur, ennemi, config.degatsUppercut)
+            if self.__tirAllie:
+                for autre in self.__vivants():
+                    if autre is not joueur and autre.getPosition().distance_to(position) < config.porteeUppercut:
+                        self.__blesserJoueur(autre, 25, joueur)
+        elif pouvoir == "charme":
+            cible = None
+            for ennemi in sorted(self.__listEnnemi, key=lambda e: e.getPosition().distance_to(position)):
+                if (ennemi.estMort() or ennemi.estCache() or ennemi.immuniseCharme or ennemi.estSilencieux()
+                        or ennemi.getPosition().distance_to(position) > config.porteeCharme):
+                    continue
+                if self.__enLigneDeVue(position, ennemi.getPosition()):
+                    cible = ennemi
+                    break
+            replique = random.choice(config.repliquesDarren)
+            if cible is None:
+                joueur.rechargePouvoir = 1.0
+                replique = "... Y a personne pour apprécier mon charme ici ?"
+            else:
+                cible.charmer(joueur, config.dureeCharme)
+                self.__bus.publier(evenements.MONSTRE_CHARME, joueur=joueur, ennemi=cible)
+            self.__bus.publier(evenements.BULLE, joueur=joueur, texte=replique)
+        elif pouvoir == "soin":
+            for autre in self.__joueurs:
+                if autre.getPosition().distance_to(position) > config.porteeTrousse:
+                    continue
+                if autre.estMort():
+                    if autre.tempsATerre < config.tempsSaignement:
+                        self.__reanimer(autre, joueur)
+                else:
+                    autre.soigner(config.soinTrousse)
+        return True
+
+    def __blesserJoueur(self, joueur: Player, degats: int, source) -> None:
+        """Tir allié : un joueur blessé par un autre"""
+        if joueur.estMort():
+            return
+        joueur.subirDegats(degats)
+        self.__bus.publier(evenements.JOUEUR_BLESSE, joueur=joueur, source=source)
+        if joueur.estMort():
+            self.__surJoueurTombe(joueur, source)
+
+    def __surJoueurTombe(self, joueur: Player, source=None) -> None:
+        joueur.tempsATerre = 0.0
+        joueur.progressionReanimation = 0.0
+        if len(self.__joueurs) <= 1:
+            return
+        numero = self.__joueurs.index(joueur) + 1
+        self.__bus.publier(evenements.JOUEUR_TOMBE, joueur=joueur)
+        if isinstance(source, Player) and source in self.__joueurs:
+            self.__bus.publier(evenements.MESSAGE, texte=f"J{self.__joueurs.index(source) + 1} a abattu J{numero} ! Traître !")
+        else:
+            self.__bus.publier(evenements.MESSAGE, texte=f"J{numero} est à terre ! Restez près de lui pour le relever.")
+
+    def __reanimer(self, joueur: Player, sauveteur: Player) -> None:
+        joueur.health = max(1, int(joueur.healthMax * config.vieApresReanimation))
+        joueur.progressionReanimation = 0.0
+        joueur.tempsATerre = 0.0
+        self.__bus.publier(evenements.JOUEUR_REANIME, joueur=joueur, sauveteur=sauveteur)
+        self.__bus.publier(evenements.MESSAGE, texte=f"J{self.__joueurs.index(sauveteur) + 1} a relevé J{self.__joueurs.index(joueur) + 1} !")
+
+    def __mettreAJourReanimations(self, dt) -> None:
+        """Un joueur à terre se relève si un allié reste près de lui, sinon il se vide de son sang"""
+        if len(self.__joueurs) <= 1:
+            return
+        for joueur in self.__joueurs:
+            if not joueur.estMort():
+                continue
+            joueur.tempsATerre += dt
+            if joueur.tempsATerre >= config.tempsSaignement:
+                joueur.progressionReanimation = 0.0
+                continue
+            sauveteurs = [autre for autre in self.__vivants()
+                          if autre.getPosition().distance_to(joueur.getPosition()) < config.distanceReanimation]
+            if not sauveteurs:
+                joueur.progressionReanimation = max(0.0, joueur.progressionReanimation - dt)
+                continue
+            vitesse = max(2.0 if autre.classe == "medecin" else 1.0 for autre in sauveteurs)
+            joueur.progressionReanimation += dt * vitesse
+            if joueur.progressionReanimation >= config.tempsReanimation:
+                self.__reanimer(joueur, sauveteurs[0])
 
     def __recharger(self, joueur: Player) -> None:
         if joueur.commencerRecharge():
@@ -577,14 +822,33 @@ class GameController:
         self.__bus.publier(evenement, joueur=joueur, objet=objet)
         return True
 
-    def __blesser(self, joueur: Player, ennemi: Ennemi, degats: int) -> None:
-        ennemi.subirDegats(degats)
-        self.__statistiques["touches"] += 1
+    def __blesser(self, joueur, ennemi: Ennemi, degats: int) -> None:
+        """
+        :param joueur: qui a frappé (un joueur, ou un monstre quand ils se battent entre eux)
+        """
         if ennemi.estMort():
-            self.__statistiques["monstresTues"] += 1
+            return
+        ennemi.subirDegats(degats)
+        parUnJoueur = isinstance(joueur, Player)
+        if parUnJoueur:
+            self.__statistiques["touches"] += 1
+        if ennemi.estMort():
+            if parUnJoueur:
+                self.__statistiques["monstresTues"] += 1
             self.__bus.publier(evenements.ENNEMI_MORT, joueur=joueur, ennemi=ennemi)
+            self.__surMortMonstre(ennemi)
         else:
             self.__bus.publier(evenements.ENNEMI_TOUCHE, joueur=joueur, ennemi=ennemi)
+
+    def __surMortMonstre(self, ennemi: Ennemi) -> None:
+        position = ennemi.getPosition()
+        self.__cadavres.append([position, config.dureeCadavre])
+        if isinstance(ennemi, Gardien):
+            # Le Gardien lâche la clé
+            cle = Items(TypeItem.CLE, position)
+            cle.id = self.__nouvelId()
+            self.__listItems.append(cle)
+            self.__bus.publier(evenements.MESSAGE, texte="Le Gardien s'effondre et lâche une clé brûlante !")
     # endregion
 
     def gererEvenement(self, event) -> str:
@@ -639,14 +903,22 @@ class GameController:
 
     def __mettreAJourEnnemis(self, dt) -> None:
         contexte = self.__contexte
+        contexte.monstres = self.__listEnnemi
+        contexte.cadavres = self.recupCadavres()
         conseils = None
         vivants = self.__vivants()
-        for ennemi in self.__listEnnemi:
+        facteurVitesse = self.__phenomenes.facteurVitesseMonstres()
+        for ennemi in list(self.__listEnnemi):
             if ennemi.health <= 0:
                 continue
             ennemi.mettreAJour(dt)
             if ennemi.recul.length_squared() > 0:
                 self.__deplacerAvecCollision(ennemi, ennemi.recul, 1, dt)
+            brulure = ennemi.degatsBrulure(dt)
+            if brulure:
+                self.__blesser(self.__plusProche(ennemi.getPosition()) or self.__player, ennemi, brulure)
+                if ennemi.estMort():
+                    continue
 
             # Chaque monstre s'occupe du joueur vivant le plus proche
             cible = self.__plusProche(ennemi.getPosition())
@@ -657,12 +929,15 @@ class GameController:
 
             direction, vitesse = ennemi.decider(contexte, dt)
             if vitesse > 0 and direction.length_squared() > 0:
-                self.__deplacerAvecCollision(ennemi, direction, vitesse * self.__phenomenes.facteurVitesseMonstres(), dt)
+                self.__deplacerAvecCollision(ennemi, direction, vitesse * facteurVitesse, dt)
             for signal in ennemi.consommerSignaux():
+                self.__surSignal(ennemi, signal)
                 self.__bus.publier(evenements.SIGNAL_MONSTRE, ennemi=ennemi, signal=signal)
+            if ennemi.estMort():
+                continue
 
             distanceLocale = ennemi.getPosition().distance_to(self.__player.getPosition())
-            if ennemi.etat in (TRAQUE, CHARGE) and distanceLocale < 6:
+            if ennemi.etat in (TRAQUE, CHARGE) and distanceLocale < 6 and not isinstance(ennemi, (Rat, Etranger)):
                 sons.repeter("poursuite", max(0.2, 1 - distanceLocale / 6), sons.cote(self.__player, ennemi))
 
             if isinstance(ennemi, Hurleur) and ennemi.consommerCri():
@@ -670,23 +945,34 @@ class GameController:
                 self.faireDuBruit(cible.getPosition(), config.bruitCri, visible=False)
                 self.__bus.publier(evenements.MESSAGE, texte="Un hurlement... Tout le labyrinthe sait où vous êtes.")
 
-            for joueur in vivants:
-                if joueur.estMort() or not ennemi.toucheEntite(joueur):
-                    continue
-                contexte.joueur, contexte.lampeEteinte = joueur, joueur.lampe.estCoupee()
-                if ennemi.attaqueAutorisee(contexte) and ennemi.attaque(joueur):
-                    if isinstance(ennemi, FeuFollet):
-                        self.__bus.publier(evenements.LAMPE_VOLEE, joueur=joueur, ennemi=ennemi)
+            # Les monstres se battent entre eux (goules affamées, araignées contre rats, monstres charmés)
+            if ennemi.peutAttaquer():
+                for autre in self.__listEnnemi:
+                    if autre is ennemi or autre.estMort() or autre.estCache() or not ennemi.chasse(autre):
                         continue
-                    self.__bus.publier(evenements.JOUEUR_BLESSE, joueur=joueur, source=ennemi)
-                    if joueur.estMort() and len(self.__joueurs) > 1:
-                        numero = self.__joueurs.index(joueur) + 1
-                        self.__bus.publier(evenements.JOUEUR_TOMBE, joueur=joueur)
-                        self.__bus.publier(evenements.MESSAGE, texte=f"J{numero} est tombé !")
+                    if ennemi.toucheEntite(autre) and ennemi.attaque(autre):
+                        autre.health = min(autre.health + ennemi.degatAttaque, autre.healthMax)  # attaque() a déjà blessé
+                        degats = config.degatGouleMonstres if isinstance(ennemi, Goule) else max(ennemi.degatAttaque, 15)
+                        self.__bus.publier(evenements.COMBAT_MONSTRES, ennemi=ennemi, cible=autre)
+                        self.__blesser(ennemi, autre, degats)
+                        break
+
+            if not ennemi.estCharme():
+                for joueur in vivants:
+                    if joueur.estMort() or not ennemi.toucheEntite(joueur):
+                        continue
+                    contexte.joueur, contexte.lampeEteinte = joueur, joueur.lampe.estCoupee()
+                    if ennemi.attaqueAutorisee(contexte) and ennemi.attaque(joueur):
+                        if isinstance(ennemi, FeuFollet):
+                            self.__bus.publier(evenements.LAMPE_VOLEE, joueur=joueur, ennemi=ennemi)
+                            continue
+                        self.__bus.publier(evenements.JOUEUR_BLESSE, joueur=joueur, source=ennemi)
+                        if joueur.estMort():
+                            self.__surJoueurTombe(joueur, ennemi)
 
             # Première rencontre avec ce type de monstre : un conseil, une seule fois par partie
             proche = min((ennemi.getPosition().distance_to(j.getPosition()) for j in vivants), default=99)
-            visible = not ennemi.estCache() and not ennemi.estSilencieux()
+            visible = not ennemi.estCache() and (not ennemi.estSilencieux() or isinstance(ennemi, Etranger))
             if ennemi.name not in self.__rencontres and visible and proche < 4.5 and (
                     proche < 1.5 or ennemi.lueur() is not None or self.eclaire(ennemi.getPosition())):
                 self.__rencontres.add(ennemi.name)
@@ -694,10 +980,101 @@ class GameController:
                 if ennemi.name in conseils:
                     self.__bus.publier(evenements.MESSAGE, texte=conseils[ennemi.name])
 
-            for bullet in self.__bulletList[:]:
-                if not ennemi.estMort() and ennemi.estTouchable() and bullet.toucheEnnemi(ennemi):
-                    self.__bulletList.remove(bullet)
-                    self.__blesser(self.__plusProche(bullet.getPosition()) or self.__player, ennemi, config.bullet_damage)
+    def __surSignal(self, ennemi: Ennemi, signal: str) -> None:
+        """Ce que les monstres déclenchent dans le monde"""
+        position = ennemi.getPosition()
+        if signal == "repas" and isinstance(ennemi, Goule):
+            for cadavre in self.__cadavres:
+                if cadavre[0].distance_to(position) < 0.6:
+                    self.__cadavres.remove(cadavre)
+                    ennemi.manger()
+                    break
+        elif signal == "invocation":
+            self.__bus.publier(evenements.MESSAGE, texte="Le Gardien rugit : ses araignées accourent !")
+            for k in range(config.araigneesParNid):
+                angle = k * math.tau / config.araigneesParNid
+                point = position + pygame.Vector2(math.cos(angle), math.sin(angle)) * 0.25
+                self.__descriptionMonstres.append(["Araignee", point.x, point.y])
+                self.__listEnnemi.append(Araignee(point))
+        elif signal == "onde":
+            # Le Gardien frappe le sol : tout ce qui est proche est blessé et projeté
+            self.faireDuBruit(position, 8)
+            for joueur in self.__vivants():
+                if joueur.getPosition().distance_to(position) < config.porteeOndeGardien:
+                    joueur.subirDegats(18)
+                    self.__bus.publier(evenements.JOUEUR_BLESSE, joueur=joueur, source=ennemi)
+                    if joueur.estMort():
+                        self.__surJoueurTombe(joueur, ennemi)
+            for autre in self.__listEnnemi:
+                if autre is not ennemi and not autre.estMort() and autre.getPosition().distance_to(position) < config.porteeOndeGardien:
+                    autre.repousser(autre.getPosition() - position, 5)
+        elif signal == "rune" and isinstance(ennemi, Etranger):
+            ennemi.health = 0  # il s'efface sans laisser de cadavre
+            rune = Items(TypeItem.RUNE, position, ennemi.rune)
+            rune.id = self.__nouvelId()
+            self.__listItems.append(rune)
+            self.__bus.publier(evenements.MESSAGE, texte="La silhouette s'efface. Une pierre tiède est restée là.")
+        elif signal == "fuite" and isinstance(ennemi, Etranger):
+            cases = self.__casesAutourDesJoueurs(6, 14)
+            if cases:
+                ennemi.setPosition(pygame.Vector2(self.__aleatoire().choice(cases)) + pygame.Vector2(0.5, 0.5))
+
+    def __mettreAJourEcosysteme(self, dt) -> None:
+        """Les cadavres pourrissent, les rats se reproduisent"""
+        for cadavre in self.__cadavres:
+            cadavre[1] -= dt
+        self.__cadavres = [cadavre for cadavre in self.__cadavres if cadavre[1] > 0]
+        self.__tempsAvantNaissance -= dt
+        if self.__tempsAvantNaissance > 0:
+            return
+        self.__tempsAvantNaissance = config.intervalleNaissanceRats
+        rats = [ennemi for ennemi in self.__listEnnemi if isinstance(ennemi, Rat) and not ennemi.estMort()]
+        if 2 <= len(rats) < config.ratsMax:
+            parent = self.__aleatoire().choice(rats)
+            position = parent.getPosition() + pygame.Vector2(0.1, 0.05)
+            self.__descriptionMonstres.append(["Rat", position.x, position.y])
+            self.__listEnnemi.append(Rat(position))
+
+    def __mettreAJourBalles(self, dt) -> None:
+        """Les balles avancent, touchent les monstres (et les alliés si le tir allié est activé)"""
+        vivants = self.__vivants()
+        for bullet in self.__bulletList[:]:
+            bullet.deplacer(dt)
+            if self.__collision.bullet_touche_mur(bullet.collisionRect):
+                self.__bulletList.remove(bullet)
+                if bullet.arme != "lanceFlammes":
+                    self.__bus.publier(evenements.IMPACT_MUR, position=bullet.getPosition())
+                continue
+            if bullet.estEpuisee():
+                self.__bulletList.remove(bullet)
+                continue
+            tireur = bullet.proprietaire if isinstance(bullet.proprietaire, Player) else (self.__plusProche(bullet.getPosition()) or self.__player)
+            detruite = False
+            for ennemi in self.__listEnnemi:
+                if ennemi.estMort() or not ennemi.estTouchable() or not bullet.toucheEnnemi(ennemi):
+                    continue
+                if bullet.effet == "etourdir":
+                    ennemi.etourdir(bullet.dureeEffet)
+                elif bullet.effet == "bruler":
+                    ennemi.bruler(bullet.dureeEffet)
+                self.__blesser(tireur, ennemi, bullet.damage)
+                if bullet.percant:
+                    bullet.touches.add(id(ennemi))
+                else:
+                    detruite = True
+                    break
+            if not detruite and self.__tirAllie:
+                for joueur in vivants:
+                    if joueur is bullet.proprietaire or joueur.estMort() or not bullet.collisionRect.colliderect(joueur.collisionRect):
+                        continue
+                    if id(joueur) in bullet.touches:
+                        continue
+                    self.__blesserJoueur(joueur, bullet.damage, bullet.proprietaire)
+                    bullet.touches.add(id(joueur))
+                    detruite = not bullet.percant
+                    break
+            if detruite and bullet in self.__bulletList:
+                self.__bulletList.remove(bullet)
 
     # region Phénomènes
     def declencherPhenomene(self, nom: str) -> None:
@@ -811,9 +1188,18 @@ class GameController:
 
         self.__orienterLampe(dt)
         mouvement = self.__player_mouvement(dt)
+        # Armes automatiques : on tire tant que la détente est enfoncée
+        if self.entreesLocalesActives and not self.__player.estMort() and self.__player.arme()["auto"]:
+            if pygame.key.get_pressed()[config.touches["Tirer"]]:
+                self.__tirer(self.__player)
+        for index, maintenu in self.__tirsMaintenus.items():
+            if maintenu and 0 <= index < len(self.__joueurs) and not self.__joueurs[index].estMort() and self.__joueurs[index].arme()["auto"]:
+                self.__tirer(self.__joueurs[index])
         for index in range(len(self.__joueurs)):
             self.__mettreAJourLampe(index, dt)
         self.__mettreAJourObjets(dt)
+        self.__mettreAJourReanimations(dt)
+        self.__mettreAJourEcosysteme(dt)
         for bruit in self.__bruits:
             bruit[2] += dt
         self.__bruits = [bruit for bruit in self.__bruits if bruit[2] <= config.dureeBruit]
@@ -829,6 +1215,13 @@ class GameController:
                 self.__listItems.remove(item)
                 self.__statistiques["objets"] += 1
                 self.__bus.publier(evenements.OBJET_RAMASSE, joueur=preneur, typeItem=item.typeItem)
+                if item.typeItem == TypeItem.ARME:
+                    self.__bus.publier(evenements.MESSAGE, texte=f"Nouvelle arme : {config.armes[item.variante]['nom']} ({nomTouche('Arme suivante')} pour changer)")
+                elif item.typeItem == TypeItem.FRAGMENT:
+                    self.__bus.publier(evenements.FRAGMENT_TROUVE, joueur=preneur, numero=item.variante)
+                elif item.typeItem == TypeItem.RUNE:
+                    self.__bus.publier(evenements.RUNE_TROUVEE, joueur=preneur, numero=item.variante)
+                    self.__bus.publier(evenements.MESSAGE, texte=f"Rune de l'{config.nomsRunes[item.variante]}... Elle pulse doucement.")
                 if item.typeItem == TypeItem.CLE:
                     for joueur in self.__joueurs:
                         joueur.aCle = True  # la clé est à toute l'équipe
@@ -837,11 +1230,7 @@ class GameController:
             elif item.progression() > 0 and preneur is self.__player:
                 sons.repeter("ramassage")
 
-        for bullet in self.__bulletList[:]:
-            bullet.deplacer(dt)
-            if self.__collision.bullet_touche_mur(bullet.collisionRect):
-                self.__bulletList.remove(bullet)
-                self.__bus.publier(evenements.IMPACT_MUR, position=bullet.getPosition())
+        self.__mettreAJourBalles(dt)
 
         self.__vue.mettreAJour(dt, self.__player.getPosition(), mouvement, self.recupPolygoneLampe(),
                                self.__player.lampe.intensite(), self.__objets)
@@ -873,7 +1262,9 @@ class GameController:
                             arrondi(joueur.opacite), arrondi(joueur.lampe.intensite()), direction, enMouvement,
                             arrondi(tempsAnimation), joueur.munition_barillet, joueur.munition_total,
                             arrondi(joueur.endurance), joueur.estEssouffle(), arrondi(joueur.rechargeFlash),
-                            joueur.fusees, joueur.leurres, arrondi(joueur.recupTempsRecharge())])
+                            joueur.fusees, joueur.leurres, arrondi(joueur.recupTempsRecharge()),
+                            joueur.armeActuelle, joueur.armes, arrondi(joueur.rechargePouvoir), arrondi(joueur.tempsPouvoir),
+                            arrondi(joueur.progressionReanimation), arrondi(joueur.tempsATerre)])
         ennemis = []
         for ennemi in self.__listEnnemi:
             position = ennemi.getPosition()
@@ -883,8 +1274,8 @@ class GameController:
                             nomType(ennemi), arrondi(getattr(ennemi, "lumiereVolee", 0.0))])
         return {"t": "etat", "temps": arrondi(self.__horloge.maintenant()), "j": joueurs, "e": ennemis,
                 "i": [[item.id, item.typeItem.value, arrondi(item.getPosition().x), arrondi(item.getPosition().y),
-                       arrondi(item.progression())] for item in self.__listItems],
-                "b": [[arrondi(b.getPosition().x), arrondi(b.getPosition().y), arrondi(b.direction.x), arrondi(b.direction.y)]
+                       arrondi(item.progression()), item.variante] for item in self.__listItems],
+                "b": [[arrondi(b.getPosition().x), arrondi(b.getPosition().y), arrondi(b.direction.x), arrondi(b.direction.y), b.arme]
                       for b in self.__bulletList],
                 "o": [[objet.id, objet.type, arrondi(objet.position.x), arrondi(objet.position.y), arrondi(objet.tempsRestant)]
                       for objet in self.__objets],
@@ -907,6 +1298,7 @@ class GameController:
         joueur.definirEndurance(message["end"], message["ess"])
         for x, y, rayon, visible in message.get("bruits", []):
             self.faireDuBruit(pygame.Vector2(x, y), rayon, visible=False)  # le client a déjà affiché son onde
+        self.__tirsMaintenus[index] = bool(message.get("tir", False))
         for action in message.get("appuis", []):
             if action in ACTIONS_PONCTUELLES:
                 self.__executerAction(joueur, action)
@@ -923,8 +1315,13 @@ class GameController:
         """Recopie l'état reçu de l'hôte (sauf le déplacement du joueur local, calculé ici pour ne sentir aucun retard)"""
         for index, donnees in enumerate(etat["j"][:len(self.__joueurs)]):
             (x, y, dvx, dvy, vie, opacite, intensite, direction, enMouvement, tempsAnimation, barillet, reserve,
-             endurance, essouffle, rechargeFlash, fusees, leurres, tempsRecharge) = donnees
+             endurance, essouffle, rechargeFlash, fusees, leurres, tempsRecharge, arme, armes, rechargePouvoir,
+             tempsPouvoir, reanimation, tempsATerre) = donnees
             joueur = self.__joueurs[index]
+            joueur.armes = {nom: list(valeurs) for nom, valeurs in armes.items() if nom in config.armes}
+            joueur.armeActuelle = arme if arme in config.armes else joueur.armeActuelle
+            joueur.rechargePouvoir, joueur.tempsPouvoir = rechargePouvoir, tempsPouvoir
+            joueur.progressionReanimation, joueur.tempsATerre = reanimation, tempsATerre
             if index != self.__indexLocal or joueur.estMort() or vie <= 0:
                 joueur.setPosition(pygame.Vector2(x, y))
                 joueur.directionVue = pygame.Vector2(dvx, dvy) if dvx or dvy else joueur.directionVue
@@ -964,16 +1361,16 @@ class GameController:
 
         items = {item.id: item for item in self.__listItems}
         nouveaux = []
-        for identifiant, type, x, y, progression in etat["i"]:
+        for identifiant, type, x, y, progression, variante in etat["i"]:
             item = items.get(identifiant)
             if item is None:
-                item = Items(TypeItem(type), pygame.Vector2(x, y))
+                item = Items(TypeItem(type), pygame.Vector2(x, y), variante)
                 item.id = identifiant
             item.definirProgression(progression)
             nouveaux.append(item)
         self.__listItems = nouveaux
 
-        self.__bulletList = [Bullet(pygame.Vector2(x, y), pygame.Vector2(dx, dy)) for x, y, dx, dy in etat["b"]]
+        self.__bulletList = [Bullet(pygame.Vector2(x, y), pygame.Vector2(dx, dy), arme) for x, y, dx, dy, arme in etat["b"]]
 
         objets = {objet.id: objet for objet in self.__objets}
         nouveauxObjets = []
@@ -1012,7 +1409,8 @@ class GameController:
                    "dvx": arrondi(joueur.directionVue.x), "dvy": arrondi(joueur.directionVue.y),
                    "dir": direction, "mvt": enMouvement, "anim": arrondi(tempsAnimation),
                    "end": arrondi(joueur.endurance), "ess": joueur.estEssouffle(),
-                   "bruits": self.__bruitsEnAttente, "appuis": self.__actionsEnAttente}
+                   "bruits": self.__bruitsEnAttente, "appuis": self.__actionsEnAttente,
+                   "tir": self.entreesLocalesActives and joueur.arme()["auto"] and bool(pygame.key.get_pressed()[config.touches["Tirer"]])}
         self.__bruitsEnAttente, self.__actionsEnAttente = [], []
         return message
     # endregion

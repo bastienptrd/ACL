@@ -11,20 +11,33 @@ class Collisions:
 
     def murs_depuis_grille(self, grille, taille_case):
         self.murs = []
+        self.__cases = {}  # case -> rectangle du mur : on ne teste que les murs autour (bien plus rapide)
+        self.__taille = taille_case
         for x in range(len(grille)):
             for y in range(len(grille[x])):
                 if grille[x][y] == config.caseMur or grille[x][y] == config.caseObstacle:
-                    self.murs.append(
-                        pygame.Rect(x * taille_case[0], y * taille_case[1], taille_case[0], taille_case[1]))
+                    mur = pygame.Rect(x * taille_case[0], y * taille_case[1], taille_case[0], taille_case[1])
+                    self.murs.append(mur)
+                    self.__cases[(x, y)] = mur
+        self.__mursIndexes = self.murs
+
+    def __mursProches(self, rect):
+        """Murs des cases que le rectangle recouvre (tous les murs si la liste a été changée à la main)"""
+        if getattr(self, "_Collisions__mursIndexes", None) is not self.murs:
+            return self.murs
+        largeur, hauteur = self.__taille
+        return [self.__cases[(x, y)]
+                for x in range(rect.left // largeur, (rect.right - 1) // largeur + 1)
+                for y in range(rect.top // hauteur, (rect.bottom - 1) // hauteur + 1) if (x, y) in self.__cases]
 
     def touche_un_mur(self, joueur_rect):
-        for mur in self.murs:
+        for mur in self.__mursProches(joueur_rect):
             if joueur_rect.colliderect(mur):
                 return True
         return False
 
     def bullet_touche_mur(self, bullet_rect):
-        for mur in self.murs:
+        for mur in self.__mursProches(bullet_rect):
             if bullet_rect.colliderect(mur):
                 return True
         return False

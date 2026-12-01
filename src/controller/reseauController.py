@@ -10,6 +10,7 @@ import config
 from controller.gameController import CLIENT, HOTE, GameController
 from controller.menuController import MenuController
 from controller.scenesJeu import lignesFinPartie
+from model.campagne import Campagne
 from moteur.horloge import Horloge
 from moteur.scenes import Scene
 from reseau import client as etatsClient
@@ -24,8 +25,9 @@ FINS = ("finVictoire", "finDefaite")
 class Session:
     """La connexion en cours (hôte ou client), partagée par les scènes du multijoueur"""
 
-    def __init__(self, bus, jeu: GameController, menuController: MenuController) -> None:
+    def __init__(self, bus, jeu: GameController, menuController: MenuController, campagne: Campagne = None) -> None:
         self.bus = bus
+        self.campagne = campagne or Campagne()
         self.jeu = jeu
         self.menuController = menuController
         self.hote: Hote | None = None
@@ -108,21 +110,40 @@ class SceneSalonHote(Scene):
         if (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE) or self.__vue.boutonRetour.gererEvenement(event):
             self.__session.fermer()
             return "multijoueur"
+        campagne = self.__session.campagne
+        if event.type == pygame.KEYDOWN:
+            # Classe de l'hôte, chapitre (ou partie libre) et tir allié
+            if event.key in (pygame.K_LEFT, pygame.K_RIGHT):
+                campagne.changerClasse(1 if event.key == pygame.K_RIGHT else -1)
+            elif event.key in (pygame.K_UP, pygame.K_DOWN):
+                campagne.changerChapitre(1 if event.key == pygame.K_DOWN else -1)
+            elif event.key == pygame.K_t:
+                campagne.tirAllie = not campagne.tirAllie
         if self.__session.hote is not None and self.__vue.boutonLancer.gererEvenement(event):
             return "jeuReseau"
         return self.nom
 
     def mettreAJour(self, dt) -> str:
-        if self.__session.hote is not None:
-            self.__session.hote.mettreAJour()  # accueille les nouveaux arrivants
+        hote = self.__session.hote
+        if hote is not None:
+            # Accueille les nouveaux arrivants, et note la classe choisie par chacun
+            for index, message in hote.mettreAJour():
+                if message.get("t") == "classe" and message.get("classe") in config.classes:
+                    for client in hote.joueurs():
+                        if client.index == index:
+                            client.classe = message["classe"]
         return self.nom
 
     def dessiner(self) -> None:
         hote = self.__session.hote
-        joueurs = ["J1 : vous"] + ([f"J{c.index + 1} : connecté" for c in hote.joueurs()] if hote else [])
+        campagne = self.__session.campagne
+        joueurs = [f"J1 : vous - {config.classes[campagne.classe]['nom']}"] + (
+            [f"J{c.index + 1} : {config.classes[getattr(c, 'classe', 'survivante')]['nom']}" for c in hote.joueurs()] if hote else [])
         difficulte = config.nomsDifficulte[self.__session.menuController.recupererDifficulte()]
+        reglages = [f"{campagne.nomChoix()}  (flèches haut / bas)", f"Votre classe : {config.classes[campagne.classe]['nom']}  (gauche / droite)",
+                    f"Tir allié : {'OUI - attention aux traîtres' if campagne.tirAllie else 'non'}  (T)"]
         self.__vue.dessinerHote(self.__adresses, hote.port if hote else config.portReseau, joueurs,
-                                self.__session.erreur, difficulte)
+                                self.__session.erreur, difficulte, reglages)
 
 
 class SceneSalonClient(Scene):
@@ -142,6 +163,11 @@ class SceneSalonClient(Scene):
             self.__session.fermer()
             return "multijoueur"
         if self.__connecte():
+            client = self.__session.client
+            if event.type == pygame.KEYDOWN and event.key in (pygame.K_LEFT, pygame.K_RIGHT):
+                self.__session.campagne.changerClasse(1 if event.key == pygame.K_RIGHT else -1)
+                if client.etat == etatsClient.ACCEPTE:
+                    client.envoyer({"t": "classe", "classe": self.__session.campagne.classe})
             return self.nom
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_BACKSPACE:
@@ -163,6 +189,9 @@ class SceneSalonClient(Scene):
         client = self.__session.client
         if client is None:
             return self.nom
+        if client.etat == etatsClient.ACCEPTE and not getattr(client, "classeEnvoyee", False):
+            client.classeEnvoyee = True  # l'hôte apprend notre classe dès qu'il nous accepte
+            client.envoyer({"t": "classe", "classe": self.__session.campagne.classe})
         for message in client.recevoir():
             if message["t"] == "debut":
                 self.__session.debutEnAttente = message
@@ -178,7 +207,8 @@ class SceneSalonClient(Scene):
             statut = {
                 etatsClient.CONNEXION: f"Connexion à {client.adresse}...",
                 etatsClient.ATTENTE: "Connecté, en attente de l'hôte...",
-                etatsClient.ACCEPTE: f"Vous êtes J{(client.index or 0) + 1}. En attente du lancement de la partie...",
+                etatsClient.ACCEPTE: f"Vous êtes J{(client.index or 0) + 1}, {config.classes[self.__session.campagne.classe]['nom']} "
+                                     f"(gauche / droite pour changer). En attente de l'hôte...",
             }.get(client.etat, client.raison)
             erreur = client.etat in (etatsClient.REFUSE, etatsClient.ERREUR, etatsClient.PERDU)
         self.__vue.dessinerClient(self.adresse, statut, erreur, not self.__connecte())
@@ -204,7 +234,10 @@ class SceneJeuReseau(Scene):
             clients = session.hote.joueurs()
             for numero, client in enumerate(clients, start=1):
                 client.index = numero
-            jeu.initialiserVariable(session.menuController.recupererDifficulte(), nombreJoueurs=1 + len(clients), mode=HOTE)
+            campagne = session.campagne
+            classes = [campagne.classe] + [getattr(client, "classe", "survivante") for client in clients]
+            jeu.initialiserVariable(session.menuController.recupererDifficulte(), nombreJoueurs=1 + len(clients), mode=HOTE,
+                                    classes=classes, chapitre=campagne.chapitreJoue(), tirAllie=campagne.tirAllie)
             debut = jeu.exporterDebut()
             for client in clients:
                 session.hote.envoyer(client.index, dict(debut, index=client.index))

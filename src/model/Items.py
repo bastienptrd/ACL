@@ -14,11 +14,18 @@ class TypeItem(Enum):
     FUSEE = "fusee"
     LEURRE = "leurre"
     CLE = "cle"
+    ARME = "arme"
+    FRAGMENT = "fragment"
+    RUNE = "rune"
 
 
 class Items(Entite):
-    def __init__(self, typeItem: TypeItem, position: pygame.Vector2) -> None:
+    def __init__(self, typeItem: TypeItem, position: pygame.Vector2, variante=None) -> None:
+        """
+        :param variante: précise l'objet : nom de l'arme, numéro du fragment ou de la rune
+        """
         self.typeItem = typeItem
+        self.variante = variante
         self.__tempsSurItem = 0.0
         self.tempsAnimation = 0.0  # temps de jeu écoulé, sert à l'oscillation à l'écran
     #image selon le type d'objet
@@ -40,6 +47,8 @@ class Items(Entite):
 
     def generate_image(self):
         if self.image_path is None:
+            if self.typeItem == TypeItem.ARME:
+                return sprites.imageArme(self.variante)
             return sprites.imageObjet(self.typeItem.value)
         return super().generate_image()
 
