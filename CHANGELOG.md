@@ -2,6 +2,103 @@
 
 Toutes les évolutions du jeu, de la plus récente à la plus ancienne.
 
+## v5.3.0 - 2026-12-02
+
+### Ajouté
+
+- Un ultime par classe (touche X), qui se charge en combattant (dégâts infligés, éliminations, et un peu avec le temps) :
+  - Survivante, Révélation : voit tous les monstres et marque la clé et la sortie pour toute l'équipe.
+  - Boxeur, Rage : double dégâts au corps à corps, encaisse deux fois moins.
+  - Coureur, Éclair : bien plus rapide, roulades gratuites et presque sans attente.
+  - Darren, Charme de masse : tous les monstres autour de lui passent de son côté.
+  - Médecin, Aura de soin : soigne en continu les alliés proches et relève ceux à terre.
+  - Pyromane, Pluie de feu : huit explosions sur les monstres alentour.
+  - Chasseuse, Tir de barrage : seize flèches perçantes dans toutes les directions.
+  - Ombre, Assassinat : surgit derrière le monstre le plus proche, le frappe, et redisparaît.
+  - Exorciste, Sanctuaire : une zone sacrée dont les monstres sont chassés et où les alliés guérissent.
+
+### Changé
+
+- Viser est bien plus facile, toujours avec les flèches : la balle part tout de suite dans la direction de la flèche enfoncée (sans attendre que la lampe ait fini de tourner), et elle se cale sur le monstre visé s'il est à moins de 30° de cette direction. La lampe tourne aussi plus vite.
+
+### Corrigé
+
+- Le lieu affiché en haut à gauche est maintenant le bon dans les parties libres (il indiquait toujours « Le labyrinthe »).
+
+## v5.2.0 - 2026-12-02
+
+### Changé
+
+- Tous les sons sont refaits, plus propres : attaques douces et fins en fondu (plus aucun clic), bruits filtrés au lieu de grésillements, une légère réverbération qui donne de l'espace, et des volumes harmonisés. Les cris des monstres, les bruits d'ambiance, les objets, les pouvoirs et la musique (une nappe grave, du vent et des cloches lointaines, qui boucle sans couture) sont tous nouveaux.
+- Chaque famille d'armes a son bruit de tir : armes légères, armes lourdes, armes à énergie, armes silencieuses.
+- Tout le HUD est refait, dans le style du pack : en haut à gauche le lieu et l'objectif ; en bas à gauche la vie (graduée, avec la traînée des dégâts récents et un clignotement quand elle est basse), le souffle et la pile de la lampe ; au centre une barre d'actions (flash, fusées, leurres, roulade, pouvoir, clé) avec les touches et les recharges ; à droite l'arme en main, sa rareté, ses munitions et le rechargement. Messages, barre du Gardien et tableau des scores ont le même cadre.
+- Le jeu démarre plus vite : les sons ne sont plus calculés au lancement.
+
+## v5.1.0 - 2026-12-02
+
+### Changé
+
+- Toutes les textures du jeu sont refaites, dans un même style pixel art (le pack « Lanterne ») : le personnage (un explorateur encapuchonné, lanterne à la main, teinté selon sa classe), le fantôme, le monstre vert, la tombe, les objets, la balle, la barre de vie, tous les boutons (des plaques de bois cerclées de fer) et le décor du menu (la porte du labyrinthe sous la pleine lune). Tous les monstres ont désormais un contour sombre, comme le reste du pack.
+
+### Ajouté
+
+- Chaque lieu a ses propres sols et murs : dalles et pierres taillées (labyrinthe), roche (grotte), terre et haies (forêt), glace et blocs gelés (glacier), basalte veiné de lave (volcan), racines (marais), pavés et pierres tombales (cimetière), briques (ville), sable et marbre (colisée, arène), étais de bois (mine), carrelage et panneaux de métal (laboratoire). 72 textures en tout.
+- Les textures sont générées par `outils/generer_textures.py` (on peut retoucher le style et relancer) ; `packTextures = ""` dans la configuration remet les images d'origine.
+
+## v5.0.0 - 2026-12-02
+
+### Ajouté
+
+- Le PvP : « Chacun pour soi » et « 2 contre 2 » (choisis par l'hôte avec M dans le salon). Premier à 5 éliminations (7 en équipe), réapparition au bout de 3 secondes loin des adversaires, protégé un court instant. Pas de monstres, beaucoup d'armes, et une nouvelle arme tombe toutes les 15 secondes. Tableau des scores en haut de l'écran.
+- Les pseudos en multijoueur : tapez le vôtre sur l'écran Multijoueur. Il s'affiche au-dessus de votre personnage et dans les messages (« Leo a relevé Alexis ! »).
+- 21 nouvelles armes, de la commune à la légendaire (les plus folles sont les plus rares, et elles brillent au sol de la couleur de leur rareté) : pistolets jumeaux, fusil de chasse, carabine, fronde, clouteuse à ricochets, pistolet à glace, lance-grenades, fusil à ricochets, arc électrique qui saute de monstre en monstre, sarbacane empoisonnée, boomerang qui revient dans la main, pistolet soigneur (soigne les coéquipiers touchés), fusil vampire, lance-roquettes, minigun, canon électromagnétique, fusil à fragmentation, essaim de lucioles à tête chercheuse, générateur de trou noir, foudroyeur, canon à confettis.
+- 11 nouvelles cartes pour les parties libres (haut / bas dans l'écran de préparation), chacune avec sa mécanique : la grotte (éboulements : écartez-vous des ombres qui grandissent), la forêt morte (les pas s'entendent de loin), le glacier (on glisse sur la glace), le volcan (la lave brûle, sauf en roulant par-dessus), le marais (la boue ralentit, la brume ne se lève jamais), le cimetière (des tombes s'ouvrent), la ville en ruines (lampadaires et immeubles éventrés), le colisée (trois vagues de monstres avant que la clé tombe), la mine (le gaz explose au moindre tir), le laboratoire (des salles reliées par des téléporteurs) et l'arène des duels, faite pour le PvP.
+- 4 nouvelles classes : le Pyromane (Nova : une vague de feu), la Chasseuse (Marque : double dégâts pendant 8 s), l'Ombre (Disparition : invisible aux monstres pendant 6 s, jusqu'à ce qu'elle attaque) et l'Exorciste (Lumière sacrée : aveugle les monstres, brûle les spectres, soigne l'équipe).
+
+### Équilibrage
+
+- Les hitboxes suivent enfin les dessins : les tirs touchent ce qu'on voit (le feu follet n'est plus touchable à côté de lui, le Gardien et les araignées ne sont plus plus petits que leur image).
+
+## v4.2.0 - 2026-12-02
+
+Un grand équilibrage : le jeu doit rester tendu sans devenir injuste, à toutes les difficultés.
+
+### Ajouté
+
+- Le labyrinthe « respire » : il observe la tension de la partie. Submergés (beaucoup de dégâts, des monstres aux trousses), les joueurs ont droit à un répit : plus de phénomène, plus de naissance de rats, des monstres un peu plus lents. Trop calme depuis trop longtemps ? Un hurlement lointain... quelque chose vous a flairé.
+- Ne plus avoir de munitions, ou être presque mort sans rien à ramasser, n'est plus une impasse : un objet « tombe » non loin (4 fois par partie en facile, 2 en normal, 1 en difficile).
+- La série d'adrénaline : enchaîner les éliminations soigne un peu et redonne de l'endurance (« Adrénaline ! », « Série x3 ! »).
+
+### Équilibrage
+
+- La difficulté change enfin les monstres : en facile ils ont moins de vie et frappent bien moins fort, en difficile ils sont plus coriaces.
+- Le Gardien s'adapte au nombre de joueurs (bien plus fragile seul, bien plus coriace à quatre), et son chapitre contient plus de munitions.
+- Bandage : soigne 30 au lieu de 15.
+- Boxeur : coups de poing à 42 au lieu de 55 (il restait de loin la classe la plus forte).
+- Darren : son baratin se recharge en 22 s au lieu de 16.
+- Survivante : l'Instinct dure 8 s au lieu de 6, et se recharge en 20 s au lieu de 25.
+- Roulade : coûte 28 d'endurance au lieu de 22, et l'invulnérabilité est un peu plus courte.
+
+## v4.1.0 - 2026-12-02
+
+Le combat et l'exploration gagnent en sensations, et le jeu à plusieurs devient plus facile à coordonner.
+
+### Ajouté
+
+- La roulade (Espace) : une esquive rapide qui coûte de l'endurance. Au début du roulé, les coups passent à travers ; esquiver au dernier moment ralentit le temps quand on joue seul. Le Coureur roule plus loin.
+- Le labyrinthe garde des traces : le sang des monstres (chacun sa couleur : vert, jaune, bleu fantôme...), les impacts de balles, le sol brûlé par le lance-flammes. Marcher dans le sang laisse des empreintes.
+- Les dégâts infligés s'affichent au-dessus des monstres.
+- La carte (maintenir M) : un parchemin où seuls les couloirs déjà vus apparaissent, avec l'équipe, la clé et la sortie si on les a repérées. Le jeu continue pendant qu'on la lit.
+- Le signal d'équipe (V) : marque l'endroit visé par la lampe, avec un son et une flèche au bord de l'écran. Visé sur un monstre ou un objet, il le nomme (« Goule ! », « Arbalète »)... sauf la Mimique, qui se fait passer pour un objet.
+- En multijoueur, un indicateur de connexion en haut à droite (ping, et une alerte quand l'autre ordinateur ne répond plus).
+
+## v4.0.1 - 2026-12-02
+
+### Corrigé
+
+- En multijoueur, le jeu de l'hôte ne se fige plus quand le wifi rame (partage de connexion du téléphone par exemple) : les envois partent en arrière-plan et les états du monde en retard sont remplacés par le plus récent au lieu de s'empiler.
+- Une connexion coupée (wifi perdu, jeu bloqué) est maintenant détectée au bout de 8 secondes : retour au salon avec un message clair, au lieu d'une partie figée sans fin.
+
 ## v4.0.0 - 2026-12-01
 
 La plus grosse mise à jour du jeu : une histoire en cinq chapitres, des classes, des armes, un labyrinthe qui vit et des mystères à percer au fil des parties.

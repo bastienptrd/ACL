@@ -14,7 +14,11 @@ if getattr(sys, "frozen", False):
     assets_path = os.path.join(sys._MEIPASS, "assets")
 else:
     assets_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
+# Pack de textures : "pack" (le style Lanterne, généré par outils/generer_textures.py) ou "" pour les images d'origine
+packTextures = "pack"
 images_path = os.path.join(assets_path, "images")
+if packTextures and os.path.isdir(os.path.join(images_path, packTextures)):
+    images_path = os.path.join(images_path, packTextures)
 maze_path = os.path.join(images_path, "maze")
 
 # Textures du labyrinthe
@@ -94,6 +98,17 @@ bouton_retour_path = os.path.join(boutons_path, "retour.png")
 musique_fond_path = os.path.join(sounds_path, "ambiance.ogg")
 sons_jeu_path = os.path.join(sounds_path, "jeu")
 son_clic_path = os.path.join(sounds_path, "clic_2.wav")
+# Pack de sons : "pack" (synthétisé par outils/generer_sons.py) ou "" pour les sons d'origine
+packSons = "pack"
+if packSons and os.path.isdir(os.path.join(sounds_path, packSons, "jeu")):
+    musique_fond_path = os.path.join(sounds_path, packSons, "ambiance.wav")
+    sons_jeu_path = os.path.join(sounds_path, packSons, "jeu")
+    son_clic_path = os.path.join(sounds_path, packSons, "clic.wav")
+# Famille de bruit de tir de chaque arme (les autres font le bruit du revolver)
+famillesTir = {"leger": ("mitraillette", "minigun", "pistoletDouble", "clouteuse", "carabine", "eclat"),
+               "lourd": ("fusilPompe", "fusilChasse", "lanceGrenades", "lanceRoquettes", "fusilFragmentation", "canonConfettis", "trouNoir", "fusilRebond", "fusilVampire"),
+               "energie": ("arcElectrique", "foudroyeur", "railgun", "pistoletGlace", "pistoletSoin", "essaim"),
+               "souffle": ("fronde", "sarbacane", "boomerang")}
 
 volumeFond = 0.5
 volumeClic = 1
@@ -118,14 +133,18 @@ touches = {
     "Leurre": pygame.K_c,
     "Pouvoir": pygame.K_a,
     "Arme suivante": pygame.K_TAB,
+    "Signaler": pygame.K_v,
+    "Carte": pygame.K_m,
+    "Roulade": pygame.K_SPACE,
+    "Ultime": pygame.K_x,
     "Lampe haut": pygame.K_UP,
     "Lampe bas": pygame.K_DOWN,
     "Lampe gauche": pygame.K_LEFT,
     "Lampe droite": pygame.K_RIGHT,
 }
-nomsActions = {"Discretion": "Discrétion", "Fusee": "Fusée", "Arme suivante": "Arme"}  # noms affichés (accents)
-nombreTouchesParColonne = 6  # (13 touches : 3 colonnes)  # écran Commandes : les touches sont réparties en colonnes
-vitesseRotationLampe = 540  # vitesse à laquelle la lampe tourne vers la direction visée (degrés par seconde)
+nomsActions = {"Discretion": "Discrétion", "Fusee": "Fusée", "Arme suivante": "Arme", "Signaler": "Signal"}  # noms affichés (accents)
+nombreTouchesParColonne = 6  # (22 touches : 4 colonnes)  # écran Commandes : les touches sont réparties en colonnes
+vitesseRotationLampe = 900  # vitesse à laquelle la lampe tourne vers la direction visée (degrés par seconde)
 # endregion
 
 
@@ -160,7 +179,9 @@ dureeFonduRouge = 0.4
 # region PLAYER
 vitesseJoueur = 2
 vieJoueur = 100
-tailleCollisionJoueur = (0.13, 0.15)
+# Hitboxes : environ 65 % de la largeur et 55 % de la hauteur visibles des monstres (les tirs touchent ce qu'on voit),
+# un peu moins pour le joueur (confort dans les couloirs)
+tailleCollisionJoueur = (0.16, 0.18)
 tailleCollisionFin = (0.2, 0.2)
 largeurLampe = math.pi * 3 / 4
 dureeImageJoueur = 0.15  # durée d'une image de l'animation de marche (secondes)
@@ -169,7 +190,7 @@ dureeImageJoueur = 0.15  # durée d'une image de l'animation de marche (secondes
 # region Fantom
 vitesseFantome = 1
 vieFantome = 100
-tailleCollisionFantome = (0.2, 0.17)
+tailleCollisionFantome = (0.18, 0.21)
 degatFantome = 30
 tempsEntreDeuxAttaqueFantome = 1
 distanceVueFantome = 4  # ils ne bougent que hors de la lumière de la lampe
@@ -178,7 +199,7 @@ distanceVueFantome = 4  # ils ne bougent que hors de la lumière de la lampe
 # region Monstre vert
 vitesseMonstreVert = 0.75
 vieMonstreVert = 200
-tailleCollisionMonstreVert = (0.2, 0.17)
+tailleCollisionMonstreVert = (0.18, 0.19)
 degatMonstreVert = 40
 tempsEntreDeuxAttaqueMonstreVert = 2
 distanceVueMonstreVert = 3
@@ -201,7 +222,7 @@ tailleCollisionBullet = (0.05, 0.05)
 # region ITEMS
 
 tempsRamassageItem = 5  # en seconde
-soinBandage = 15
+soinBandage = 30
 tailleCollisionItem = (0.3, 0.3)
 
 nombreBandageDifficulte = [1, 3, 3]
@@ -388,7 +409,7 @@ degatRodeur = 35
 tempsEntreDeuxAttaqueRodeur = 1.2
 distanceGardeRodeur = (3, 5)  # il reste à cette distance (en cases de marche) tant que la lampe brille
 dureePeurRodeur = 1.6
-tailleCollisionRodeur = (0.18, 0.2)
+tailleCollisionRodeur = (0.22, 0.19)
 couleurYeuxRodeur = (255, 20, 20)
 yeuxRodeur = [(0.42, 0.27), (0.56, 0.27)]
 
@@ -400,7 +421,7 @@ tempsEntreDeuxAttaqueHurleur = 1.5
 distanceVueHurleur = 6
 dureePreparationCri = 0.9
 rechargeCri = 9
-tailleCollisionHurleur = (0.22, 0.2)
+tailleCollisionHurleur = (0.18, 0.21)
 couleurYeuxHurleur = (255, 230, 120)
 yeuxHurleur = [(0.34, 0.28), (0.66, 0.28)]
 
@@ -410,7 +431,7 @@ vitesseAraignee = 2.5
 degatAraignee = 8
 tempsEntreDeuxAttaqueAraignee = 0.6
 distanceVueAraignee = 5
-tailleCollisionAraignee = (0.14, 0.12)
+tailleCollisionAraignee = (0.21, 0.11)
 couleurYeuxAraignee = (255, 40, 60)
 yeuxAraignee = [(0.46, 0.4), (0.54, 0.4)]
 
@@ -424,7 +445,7 @@ tempsEntreDeuxAttaqueMimique = 1.0
 distanceVueMimique = 6
 distanceReveilMimique = 0.75  # en cases : elle se jette sur qui s'approche
 delaiRedeguisementMimique = 12  # sans proie en vue pendant ce temps, elle redevient un objet
-tailleCollisionMimique = (0.2, 0.17)
+tailleCollisionMimique = (0.16, 0.14)
 couleurYeuxMimique = (255, 220, 60)
 yeuxMimique = [(0.36, 0.42), (0.64, 0.42)]
 
@@ -438,7 +459,7 @@ distanceSurgissement = 0.9  # en cases
 dureeSurgissement = 0.9  # le sol se fissure : il reste ce temps pour s'écarter
 dureeSurfaceFouisseur = 4.0  # puis il replonge
 ouieFouisseur = 1.2
-tailleCollisionFouisseur = (0.22, 0.2)
+tailleCollisionFouisseur = (0.24, 0.18)
 couleurYeuxFouisseur = (255, 120, 30)
 yeuxFouisseur = [(0.38, 0.3), (0.62, 0.3)]
 couleurTerre = (70, 52, 36)
@@ -452,7 +473,7 @@ volFeuFollet = 0.3  # part de la pile volée à chaque contact
 dureeFuiteFeuFollet = 5
 couleurFeuFollet = (90, 170, 255)
 rayonLumiereFeuFollet = 1.5
-tailleCollisionFeuFollet = (0.16, 0.16)
+tailleCollisionFeuFollet = (0.1, 0.12)
 
 # Phénomènes : événements étranges qui frappent tout le labyrinthe de temps en temps
 delaiPremierPhenomene = [70, 55, 40]  # secondes avant le premier, par difficulté
@@ -482,7 +503,7 @@ touchePhenomeneDebug = pygame.K_p  # en mode test (Alt + D), déclenche le phén
 classes = {
     "survivante": {
         "nom": "La Survivante", "vie": 100, "vitesse": 1.0, "endurance": 100, "armes": ["revolver"],
-        "pouvoir": "instinct", "recharge": 25, "duree": 6, "couleur": (230, 210, 160),
+        "pouvoir": "instinct", "recharge": 20, "duree": 8, "couleur": (230, 210, 160),
         "description": ["Équilibrée, elle a déjà survécu une fois.", "Pouvoir : Instinct - voit les yeux de tous les",
                         "monstres de l'écran, même dans le noir."],
     },
@@ -500,7 +521,7 @@ classes = {
     },
     "darren": {
         "nom": "Darren", "vie": 100, "vitesse": 1.05, "endurance": 100, "armes": ["revolver"],
-        "pouvoir": "charme", "recharge": 16, "duree": 10, "couleur": (255, 130, 200),
+        "pouvoir": "charme", "recharge": 22, "duree": 10, "couleur": (255, 130, 200),
         "description": ["Il drague tout ce qui bouge. Même les monstres.", "Pouvoir : Baratin - charme le monstre en face :",
                         "il le suit et se bat pour lui pendant 10 s."],
     },
@@ -511,7 +532,41 @@ classes = {
                         "d'elle et relève instantanément un allié à terre."],
     },
 }
-ordreClasses = ["survivante", "boxeur", "coureur", "darren", "medecin"]
+classes.update({
+    "pyromane": {
+        "nom": "Le Pyromane", "vie": 95, "vitesse": 1.0, "endurance": 100, "armes": ["lanceFlammes"],
+        "pouvoir": "nova", "recharge": 18, "duree": 0, "couleur": (255, 140, 40),
+        "description": ["Il aime un peu trop le feu. Démarre au", "lance-flammes. Pouvoir : Nova - une vague de feu",
+                        "embrase tout ce qui l'entoure."],
+    },
+    "chasseuse": {
+        "nom": "La Chasseuse", "vie": 90, "vitesse": 1.05, "endurance": 120, "armes": ["arbalete", "revolver"],
+        "pouvoir": "marque", "recharge": 20, "duree": 8, "couleur": (170, 210, 90),
+        "description": ["Silencieuse et précise, arbalète en main.", "Pouvoir : Marque du chasseur - ses tirs font",
+                        "double dégâts pendant 8 secondes."],
+    },
+    "ombre": {
+        "nom": "L'Ombre", "vie": 80, "vitesse": 1.12, "endurance": 110, "armes": ["revolver"],
+        "pouvoir": "disparition", "recharge": 22, "duree": 6, "couleur": (120, 110, 160),
+        "description": ["Personne ne sait d'où elle vient.", "Pouvoir : Disparition - invisible pendant 6 s",
+                        "(tirer ou frapper la fait réapparaître)."],
+    },
+    "exorciste": {
+        "nom": "L'Exorciste", "vie": 110, "vitesse": 0.95, "endurance": 95, "armes": ["revolver", "pistoletGlace"],
+        "pouvoir": "lumiereSacree", "recharge": 24, "duree": 0, "couleur": (250, 240, 190),
+        "description": ["Il a déjà chassé des démons. Ceux-là sont pires.", "Pouvoir : Lumière sacrée - aveugle les monstres",
+                        "proches, blesse les spectres, soigne l'équipe."],
+    },
+})
+ordreClasses = ["survivante", "boxeur", "coureur", "darren", "medecin", "pyromane", "chasseuse", "ombre", "exorciste"]
+porteeNova = 2.6
+degatsNova = 35
+dureeBrulureNova = 5
+multiplicateurMarque = 2.0
+porteeLumiereSacree = 3.5
+dureeAveuglementSacre = 3.0
+degatsSacresSpectres = 60  # fantômes, feux follets et l'Étranger y sont sensibles
+soinLumiereSacree = 15
 porteeUppercut = 1.4
 degatsUppercut = 70
 dureeEtourdissementUppercut = 2.2
@@ -557,10 +612,160 @@ armes = {
                      "projectiles": 1, "dispersion": 14, "portee": 2.3, "vitesse": 4.5, "bruit": 6, "couleur": (255, 120, 30),
                      "auto": True, "effet": "bruler", "dureeEffet": 3, "percant": True, "munitions": 30},
 }
-ordreArmes = ["poings", "revolver", "taser", "fusilPompe", "mitraillette", "arbalete", "lanceFlammes"]
+# Arsenal étendu. Effets possibles : explosion (rayon en cases), rebonds, chercheur (degrés/s), vampire (part des
+# dégâts rendue en vie), chaine (sauts), aspiration (force), repousser (force), fragmentation (éclats), boomerang,
+# soignant (soin d'un allié touché). Rareté : 0 commune, 1 rare, 2 épique, 3 légendaire.
+def _arme(nom, degats, cadence, capacite, reserve, recharge, portee, vitesse, bruit, couleur, rarete, **effets):
+    infos = {"nom": nom, "degats": degats, "cadence": cadence, "capacite": capacite, "reserve": reserve,
+             "recharge": recharge, "projectiles": 1, "dispersion": 0, "portee": portee, "vitesse": vitesse,
+             "bruit": bruit, "couleur": couleur, "auto": False, "munitions": capacite, "rarete": rarete}
+    infos.update(effets)
+    return infos
+
+
+armes.update({
+    # Communes
+    "pistoletDouble": _arme("Pistolets jumeaux", 16, 0.18, 12, 36, 2.2, 9, 5.5, 8, (255, 190, 110), 0, projectiles=2, dispersion=8),
+    "fusilChasse": _arme("Fusil de chasse", 55, 0.6, 2, 12, 2.0, 11, 7, 12, (255, 210, 150), 0),
+    "carabine": _arme("Carabine", 34, 0.25, 8, 24, 2.0, 14, 8, 9, (240, 220, 170), 0),
+    "fronde": _arme("Fronde", 15, 0.45, 1, 40, 0.4, 7, 5, 1, (190, 170, 140), 0, repousser=4),
+    "clouteuse": _arme("Clouteuse", 8, 0.12, 25, 50, 2.4, 7, 7, 7, (200, 200, 210), 0, auto=True, rebonds=1, dispersion=5),
+    # Rares
+    "pistoletGlace": _arme("Pistolet à glace", 12, 0.3, 6, 18, 2.0, 8, 5, 4, (150, 230, 255), 1, effet="etourdir", dureeEffet=1.4),
+    "lanceGrenades": _arme("Lance-grenades", 60, 0.8, 1, 6, 1.6, 5, 3.5, 14, (140, 200, 90), 1, explosion=1.3),
+    "fusilRebond": _arme("Fusil à ricochets", 22, 0.35, 6, 18, 2.2, 14, 6.5, 9, (255, 240, 120), 1, rebonds=3),
+    "arcElectrique": _arme("Arc électrique", 18, 0.5, 5, 15, 2.0, 7, 9, 6, (170, 160, 255), 1, chaine=3),
+    "sarbacane": _arme("Sarbacane empoisonnée", 6, 0.6, 1, 15, 0.8, 8, 6, 0.5, (130, 230, 90), 1, effet="bruler", dureeEffet=6),
+    "boomerang": _arme("Boomerang", 30, 0.5, 1, 0, 0, 7, 6, 3, (230, 150, 70), 1, boomerang=True, percant=True),
+    "pistoletSoin": _arme("Pistolet soigneur", 6, 0.35, 8, 24, 2.0, 9, 6, 3, (120, 255, 160), 1, soignant=20),
+    # Épiques
+    "fusilVampire": _arme("Fusil vampire", 30, 0.4, 6, 18, 2.2, 11, 7, 8, (200, 40, 80), 2, vampire=0.35),
+    "lanceRoquettes": _arme("Lance-roquettes", 110, 1.2, 1, 4, 2.4, 12, 5, 18, (255, 110, 60), 2, explosion=1.7),
+    "minigun": _arme("Minigun", 8, 0.04, 120, 120, 4.0, 9, 8, 14, (255, 230, 150), 2, auto=True, dispersion=10),
+    "railgun": _arme("Canon électromagnétique", 160, 1.2, 1, 5, 1.8, 20, 18, 11, (120, 220, 255), 2, percant=True),
+    "fusilFragmentation": _arme("Fusil à fragmentation", 40, 0.7, 4, 12, 2.4, 8, 6, 12, (255, 170, 90), 2, fragmentation=8),
+    "essaim": _arme("Essaim de lucioles", 16, 0.6, 3, 12, 2.0, 12, 3.5, 4, (240, 255, 140), 2, projectiles=3, dispersion=40, chercheur=260),
+    # Légendaires
+    "trouNoir": _arme("Générateur de trou noir", 150, 1.5, 1, 2, 3.0, 6, 1.8, 6, (170, 90, 255), 3, explosion=2.2, aspiration=7),
+    "foudroyeur": _arme("Foudroyeur", 45, 0.35, 10, 20, 2.6, 9, 12, 10, (200, 220, 255), 3, chaine=6, auto=True),
+    "canonConfettis": _arme("Canon à confettis", 25, 0.9, 3, 9, 2.5, 6, 5, 20, (255, 120, 220), 3, fragmentation=12, repousser=6),
+    # Éclat des armes à fragmentation (jamais trouvé tel quel)
+    "eclat": _arme("Éclat", 14, 0, 0, 0, 0, 2.2, 7, 0, (255, 200, 120), 0),
+})
+ordreArmes = ["poings", "revolver", "taser", "fusilPompe", "mitraillette", "arbalete", "lanceFlammes",
+              "pistoletDouble", "fusilChasse", "carabine", "fronde", "clouteuse", "pistoletGlace", "lanceGrenades",
+              "fusilRebond", "arcElectrique", "sarbacane", "boomerang", "pistoletSoin", "fusilVampire", "lanceRoquettes",
+              "minigun", "railgun", "fusilFragmentation", "essaim", "trouNoir", "foudroyeur", "canonConfettis"]
+for _nom in ("revolver", "taser", "fusilPompe", "mitraillette", "arbalete", "lanceFlammes"):
+    armes[_nom].setdefault("rarete", 0 if _nom in ("revolver", "taser") else 1)
+armesNonTrouvables = ("poings", "eclat")
+nomsRaretes = ["commune", "rare", "épique", "LÉGENDAIRE"]
+couleursRaretes = [(200, 200, 200), (90, 160, 255), (190, 90, 255), (255, 190, 40)]
+poidsRaretes = [62, 27, 9, 2]  # chances relatives de trouver une arme de chaque rareté
+porteeChaine = 2.4
+attenuationChaine = 0.65
+dureeAspiration = 0.6
 degatsBrulure = 8  # par seconde
-degatsPoingsBoxeur = 55
-armesTrouvablesDifficulte = [2, 2, 3]  # armes posées dans chaque labyrinthe
+degatsPoingsBoxeur = 42
+armesTrouvablesDifficulte = [2, 2, 3]
+# Équilibrage par difficulté (Facile, Normal, Difficile) : vie et dégâts des monstres
+vieMonstresDifficulte = [0.8, 1.0, 1.2]
+degatsMonstresDifficulte = [0.6, 0.8, 1.0]
+vieGardienParJoueurs = [0.7, 1.0, 1.3, 1.6]  # seul, il est plus fragile ; à quatre, bien plus coriace
+munitionsEnPlusGardien = 3
+
+# Cartes des parties libres : le labyrinthe, et dix lieux qui n'ont rien à voir, chacun avec sa mécanique
+caseGlace, caseLave, caseBoue, caseGaz, caseTeleporteur = 1, 2, 3, 4, 5  # sols spéciaux (on peut marcher dessus)
+cartes = {
+    "labyrinthe": {"titre": "Le labyrinthe", "description": "Le classique : couloirs, impasses et boucles.",
+                   "biome": {"sol": (255, 255, 255), "murs": (255, 255, 255), "ambiance": (5, 5, 9), "torche": (255, 150, 60), "textures": "labyrinthe"}},
+    "grotte": {"titre": "La grotte", "description": "Une caverne naturelle. Le plafond s'effondre par endroits : écartez-vous des ombres qui grandissent.",
+               "biome": {"sol": (190, 170, 150), "murs": (150, 130, 115), "ambiance": (6, 5, 4), "torche": (255, 170, 90), "obstacle": "rocher", "textures": "grotte"},
+               "taille": (25, 19), "monstres": {"Fouisseur": 2, "Araignee": 2, "Rat": 6, "Goule": 1, "MonstreVert": 1}},
+    "foret": {"titre": "La forêt morte", "description": "Grande ouverte, pleine d'arbres. Les feuilles mortes craquent : vos pas s'entendent de loin.",
+              "biome": {"sol": (130, 170, 100), "murs": (90, 120, 70), "ambiance": (5, 9, 6), "torche": (220, 255, 140), "obstacle": "arbre", "textures": "foret"},
+              "taille": (27, 21), "monstres": {"Rodeur": 2, "Fantome": 2, "Rat": 6, "Goule": 1, "FeuFollet": 2}},
+    "glacier": {"titre": "Le glacier", "description": "La glace fait glisser : on prend de l'élan, on freine mal.",
+                "biome": {"sol": (190, 225, 255), "murs": (170, 200, 240), "ambiance": (6, 9, 16), "torche": (160, 210, 255), "obstacle": "rocherGlace", "textures": "glacier"},
+                "taille": (23, 19), "monstres": {"Fantome": 3, "MonstreVert": 2, "Fouisseur": 1, "Hurleur": 1}},
+    "volcan": {"titre": "Le volcan", "description": "Des rivières de lave : elles éclairent... et brûlent (sauf en roulant au-dessus).",
+               "biome": {"sol": (200, 150, 130), "murs": (120, 80, 70), "ambiance": (14, 5, 3), "torche": (255, 120, 50), "obstacle": "rocher", "textures": "volcan"},
+               "taille": (23, 19), "monstres": {"MonstreVert": 2, "Goule": 2, "Hurleur": 1, "Araignee": 2, "FeuFollet": 1}},
+    "marais": {"titre": "Le marais", "description": "La boue ralentit tout le monde, la brume ne se lève jamais.",
+               "biome": {"sol": (140, 150, 100), "murs": (90, 100, 70), "ambiance": (8, 10, 7), "torche": (200, 230, 140), "obstacle": "arbreMort", "textures": "marais"},
+               "taille": (25, 19), "monstres": {"Fantome": 2, "Goule": 2, "Rat": 8, "Araignee": 2, "Mimique": 2}},
+    "cimetiere": {"titre": "Le cimetière", "description": "Des tombes à perte de vue. De temps en temps, l'une d'elles s'ouvre.",
+                  "biome": {"sol": (150, 160, 150), "murs": (140, 140, 150), "ambiance": (6, 6, 10), "torche": (170, 200, 255), "obstacle": "tombe", "textures": "cimetiere"},
+                  "taille": (25, 21), "monstres": {"Fantome": 4, "Goule": 2, "Rat": 4, "Etranger": 1}},
+    "ville": {"titre": "La ville en ruines", "description": "Des rues, des immeubles éventrés, des lampadaires qui grésillent encore.",
+              "biome": {"sol": (170, 170, 175), "murs": (150, 145, 145), "ambiance": (7, 7, 9), "torche": (255, 220, 150), "obstacle": "debris", "textures": "ville"},
+              "taille": (29, 23), "monstres": {"Rodeur": 2, "MonstreVert": 2, "Rat": 8, "Goule": 2, "Mimique": 2, "Hurleur": 1}},
+    "colisee": {"titre": "Le colisée", "description": "Pas de clé ici : survivez à trois vagues, et la clé tombera au centre de l'arène.",
+                "biome": {"sol": (230, 200, 150), "murs": (200, 170, 130), "ambiance": (10, 8, 5), "torche": (255, 180, 90), "obstacle": "pilier", "textures": "colisee"},
+                "taille": (21, 21), "monstres": {}},
+    "mine": {"titre": "La mine abandonnée", "description": "Des poches de gaz verdâtre : une balle ou une flamme, et tout explose.",
+             "biome": {"sol": (170, 150, 120), "murs": (120, 100, 80), "ambiance": (6, 5, 3), "torche": (255, 190, 100), "obstacle": "rocher", "textures": "mine"},
+             "taille": (25, 21), "monstres": {"Fouisseur": 2, "Araignee": 3, "Rat": 6, "MonstreVert": 1, "Mimique": 1}},
+    "laboratoire": {"titre": "Le laboratoire", "description": "Des salles reliées par des téléporteurs : marchez sur un disque bleu.",
+                    "biome": {"sol": (210, 230, 235), "murs": (170, 190, 200), "ambiance": (5, 8, 10), "torche": (150, 240, 255), "obstacle": "caisse", "textures": "laboratoire"},
+                    "taille": (27, 21), "monstres": {"Rodeur": 2, "Mimique": 2, "FeuFollet": 2, "MonstreVert": 2, "Hurleur": 1}},
+    "arene": {"titre": "L'arène des duels", "description": "Une arène symétrique, des piliers pour se cacher. Idéale pour le PvP.",
+              "biome": {"sol": (200, 180, 200), "murs": (160, 140, 170), "ambiance": (9, 7, 11), "torche": (230, 160, 255), "obstacle": "pilier", "textures": "arene"},
+              "taille": (21, 17), "monstres": {"Rat": 4}},
+}
+ordreCartes = ["labyrinthe", "grotte", "foret", "glacier", "volcan", "marais", "cimetiere", "ville", "colisee", "mine",
+               "laboratoire", "arene"]
+agrandissementCartesDifficulte = [-2, 0, 2]  # cases en plus (ou en moins) selon la difficulté
+# Mécaniques des cartes
+frottementGlace = 1.6  # plus c'est bas, plus on glisse
+vitesseBoue = 0.55  # multiplicateur de vitesse dans la boue (joueurs et monstres)
+degatsLave = 14  # par seconde
+intervalleEboulement = (9, 16)  # grotte : secondes entre deux chutes de pierres
+delaiEboulement = 1.3  # le temps de voir l'ombre grandir
+rayonEboulement = 0.55
+degatsEboulement = 30
+bruitForet = 1.5
+porteeMarais = 0.75  # la brume permanente du marais raccourcit les lampes  # multiplicateur du bruit des pas
+intervalleTombe = 35  # cimetière : une tombe s'ouvre
+monstresTombesMax = 6
+vaguesColisee = [{"Fantome": 2, "Rat": 4}, {"MonstreVert": 2, "Rodeur": 1, "Araignee": 2}, {"Goule": 2, "Hurleur": 1, "Fantome": 2, "Rodeur": 1}]
+pauseEntreVagues = 6
+rayonExplosionGaz = 1.4
+degatsExplosionGaz = 45
+rechargeTeleporteur = 1.5
+nombreLampadaires = 16
+# PvP
+modesJeu = ["coop", "chacun", "equipes"]
+nomsModes = {"coop": "Coopération", "chacun": "Chacun pour soi", "equipes": "2 contre 2"}
+killsVictoirePvp = {"chacun": 5, "equipes": 7}
+tempsReapparition = 3.0
+protectionReapparition = 1.5  # invulnérable juste après être revenu
+intervalleArmesPvp = 15  # une arme apparaît sur la carte
+nomsEquipes = ["Les Lanternes", "Les Ombres"]
+couleursEquipes = [(110, 170, 255), (255, 110, 100)]
+lumieresSols = {caseLave: ((255, 110, 30), 1.4, 0.55), caseTeleporteur: ((90, 180, 255), 1.0, 0.5), caseGaz: ((120, 220, 70), 0.8, 0.12)}
+
+# Directeur : règle le rythme de la partie selon la tension (dégâts subis, monstres aux trousses)
+tensionParDegat = 0.9  # tension par point de vie perdu
+tensionParPoursuivant = 4.0  # par seconde et par monstre qui traque de près
+tensionVieBasse = 3.0  # par seconde quand un joueur est mal en point
+decroissanceTension = 3.5  # par seconde quand plus rien ne poursuit
+vieBasseDirecteur = 0.35
+distancePoursuite = 6  # cases
+seuilPicDirecteur = [55, 70, 85]  # tension qui déclenche un répit (Facile, Normal, Difficile)
+seuilCalmeDirecteur = 12
+dureeRepit = [30, 22, 15]  # pendant le répit : pas de phénomène, pas de naissance de rats, monstres ralentis
+vitesseMonstresRepit = 0.8
+delaiEnnui = [75, 55, 35]  # calme plat aussi longtemps : quelque chose vient vous chercher
+rayonTraque = 14
+intervalleAide = 20
+aidesMaxDifficulte = [4, 2, 1]  # objets « tombés » au secours des joueurs, par partie
+
+# Série : éliminations enchaînées
+delaiSerie = 4.0
+soinSerie = 4
+soinSerieMax = 16
+enduranceSerie = 25  # armes posées dans chaque labyrinthe
 
 # Réanimation et tir allié
 tempsReanimation = 3.0
@@ -650,7 +855,7 @@ tempsEntreDeuxAttaqueRat = 0.8
 couragRat = 3  # les rats n'osent attaquer qu'en groupe d'au moins ce nombre
 ratsMax = 18
 intervalleNaissanceRats = 15
-tailleCollisionRat = (0.12, 0.1)
+tailleCollisionRat = (0.14, 0.08)
 couleurYeuxRat = (255, 60, 60)
 yeuxRat = [(0.62, 0.5)]
 
@@ -662,11 +867,11 @@ tempsEntreDeuxAttaqueGoule = 1.0
 faimGoule = 70  # secondes sans manger avant qu'elle s'en prenne aux joueurs
 soinRepasGoule = 40
 dureeCadavre = 60
-tailleCollisionGoule = (0.2, 0.18)
+tailleCollisionGoule = (0.21, 0.16)
 couleurYeuxGoule = (160, 255, 120)
 yeuxGoule = [(0.4, 0.3), (0.6, 0.3)]
 
-vieGardien = 900
+vieGardien = 800
 vitesseGardien = 1.0
 vitesseChargeGardien = 3.6
 degatGardien = 40
@@ -674,22 +879,88 @@ tempsEntreDeuxAttaqueGardien = 1.2
 dureePreparationCharge = 0.8
 porteeOndeGardien = 2.6
 rechargeOndeGardien = 7
-tailleCollisionGardien = (0.36, 0.34)
+tailleCollisionGardien = (0.42, 0.42)
 couleurYeuxGardien = (255, 40, 255)
 yeuxGardien = [(0.4, 0.3), (0.6, 0.3)]
 
 dureeRegardEtranger = 1.0  # temps à l'éclairer pour qu'il laisse sa rune
-tailleCollisionEtranger = (0.2, 0.2)
+tailleCollisionEtranger = (0.18, 0.2)
 dureeCharme = 10
 # endregion
 
 # region RESEAU
 portReseau = 50505
 derniereAdresse = ""  # dernière adresse d'hôte saisie, mémorisée dans la sauvegarde
+pseudo = "Joueur"  # nom affiché aux autres joueurs (modifiable dans l'écran Multijoueur)
+longueurMaxPseudo = 14
 joueursMax = 4
 frequenceEnvoi = 30  # états envoyés par seconde
 retardInterpolation = 0.1  # les clients affichent le monde avec ce retard, pour lisser entre deux états reçus
 delaiConnexion = 4  # secondes avant d'abandonner une connexion
+tailleMaxEnvoisEnAttente = 4_000_000  # octets pas encore partis au-delà desquels on considère l'autre perdu
+# Signal d'équipe (touche V) : marque l'endroit visé par la lampe, visible par tous
+porteeSignal = 6  # cases
+dureeSignal = 4.0
+rechargeSignal = 0.8
+toleranceSignal = 0.6  # distance au rayon pour désigner un monstre ou un objet
+nomsObjetsSignal = {"bandage": "Bandage", "pile": "Pile", "munition": "Munitions", "fusee": "Fusée", "leurre": "Leurre",
+                    "cle": "La clé !", "arme": "Arme", "fragment": "Page de journal", "rune": "Rune"}
+nomsMonstres = {"Fantome": "Fantôme", "MonstreVert": "Monstre vert", "Rodeur": "Rôdeur", "Hurleur": "Hurleur",
+                "Araignee": "Araignée", "Mimique": "Mimique", "Fouisseur": "Fouisseur", "FeuFollet": "Feu follet",
+                "Rat": "Rat", "Goule": "Goule", "Gardien": "Gardien", "Etranger": "Étranger"}
+# Traces au sol (sang, impacts, brûlures, empreintes) et chiffres de dégâts
+tracesMax = 240
+dureeTraces = 240  # secondes avant qu'une trace s'efface
+fonduTraces = 4.0  # durée du fondu final
+pasEnsanglantes = 10  # empreintes laissées après avoir marché dans le sang
+longueurPas = 0.2  # en cases
+# Couleur du sang de chaque monstre (None : il n'en laisse pas)
+couleursSang = {"Fantome": (110, 200, 210), "MonstreVert": (80, 170, 40), "Rodeur": (90, 20, 30), "Hurleur": (150, 20, 20),
+                "Araignee": (170, 190, 40), "Mimique": (120, 70, 30), "Fouisseur": (110, 45, 25), "FeuFollet": None,
+                "Rat": (140, 15, 15), "Goule": (70, 60, 20), "Gardien": (130, 40, 170), "Etranger": None}
+couleurSangJoueur = (150, 10, 10)
+chanceBrulure = 0.04  # par image et par flamme
+dureeChiffresDegats = 0.9
+# Roulade (Espace) : esquive rapide, invulnérable au début du roulé
+dureeRoulade = 0.34
+dureeInvulnerabiliteRoulade = 0.22
+vitesseRoulade = 6.2  # cases par seconde
+coutRoulade = 28  # endurance
+rechargeRoulade = 0.55
+bonusRouladeCoureur = 1.25  # le coureur roule plus loin
+dureeRalentiEsquive = 0.45  # esquive au dernier moment (seul) : le temps ralentit
+facteurRalentiEsquive = 0.35
+dureeOuvertureCarte = 0.18  # le parchemin se déroule
+# Visée : la balle part vers la flèche enfoncée, et se cale sur le monstre visé de près
+angleAideVisee = 30  # degrés de part et d'autre de la direction visée
+# Ultimes (touche Ultime) : une jauge qui se remplit en combattant
+ultimeParDegat = 0.3  # par point de dégât infligé
+ultimeParElimination = 6
+ultimeParSeconde = 0.5
+ultimes = {
+    "survivante": {"nom": "Révélation", "duree": 12, "description": "Voit tous les monstres et marque la clé et la sortie pour l'équipe"},
+    "boxeur": {"nom": "Rage", "duree": 8, "description": "Double dégâts au corps à corps, encaisse deux fois moins"},
+    "coureur": {"nom": "Éclair", "duree": 6, "description": "Bien plus rapide, roulades gratuites et presque sans attente"},
+    "darren": {"nom": "Charme de masse", "duree": 8, "description": "Charme tous les monstres autour de lui"},
+    "medecin": {"nom": "Aura de soin", "duree": 8, "description": "Soigne en continu les alliés proches et relève ceux à terre"},
+    "pyromane": {"nom": "Pluie de feu", "duree": 0, "description": "Une série d'explosions sur les monstres autour de lui"},
+    "chasseuse": {"nom": "Tir de barrage", "duree": 0, "description": "Seize flèches perçantes dans toutes les directions"},
+    "ombre": {"nom": "Assassinat", "duree": 3, "description": "Surgit derrière le monstre le plus proche et le frappe à mort"},
+    "exorciste": {"nom": "Sanctuaire", "duree": 10, "description": "Une zone sacrée : les monstres en sont chassés, les alliés y guérissent"},
+}
+multiplicateurRage, reductionRage = 2.0, 0.5
+vitesseEclair = 1.6
+porteeCharmeMasse = 5
+soinAura, porteeAura = 10, 3.0  # par seconde
+explosionsPluie, rayonPluie, degatsPluie = 8, 1.1, 55
+flechesBarrage, degatsBarrage = 16, 60
+porteeAssassinat, degatsAssassinat = 7, 220
+rayonSanctuaire, soinSanctuaire = 3.0, 5  # soin par seconde (les spectres y brûlent)
+silenceInquietant = 1.5  # secondes sans nouvelles avant d'afficher l'alerte de connexion
+pingsQualite = (0.08, 0.2)  # aller-retour (s) : en dessous du 1er c'est excellent, au-delà du 2e c'est mauvais
+intervallePing = 1.0
+delaiSilence = 8  # en partie, secondes sans aucune donnée avant de déclarer la connexion perdue
+delaiDerniersEnvois = 0.5  # en fermant, temps laissé aux derniers messages pour partir
 # Décalage des joueurs au départ et couleur de leur lampe (J1, J2, J3, J4)
 decalagesDepart = [(-0.12, -0.1), (0.12, -0.1), (-0.12, 0.12), (0.12, 0.12)]
 couleursLampes = [(255, 240, 205), (200, 225, 255), (215, 255, 200), (255, 210, 235)]

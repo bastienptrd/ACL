@@ -28,14 +28,26 @@ class Bullet(Entite):
         self.couleur = infos["couleur"]
         self.distance = 0.0
         self.touches: set[int] = set()  # ce qu'une balle perçante a déjà touché
+        # Effets spéciaux de l'arsenal étendu (voir config.armes)
+        self.explosion = infos.get("explosion", 0)
+        self.rebonds = infos.get("rebonds", 0)
+        self.chercheur = infos.get("chercheur", 0)
+        self.vampire = infos.get("vampire", 0)
+        self.chaine = infos.get("chaine", 0)
+        self.aspiration = infos.get("aspiration", 0)
+        self.repousser = infos.get("repousser", 0)
+        self.fragmentation = infos.get("fragmentation", 0)
+        self.boomerang = infos.get("boomerang", False)
+        self.soignant = infos.get("soignant", 0)
+        self.retour = False  # boomerang sur le chemin du retour
 
     def deplacer(self, dt: float) -> None:
         self.setPosition(self.getPosition() + self.direction * self.speed * dt)
         self.distance += self.speed * dt
 
     def estEpuisee(self) -> bool:
-        """True quand la balle a dépassé la portée de son arme"""
-        return self.distance >= self.portee
+        """True quand la balle a dépassé la portée de son arme (un boomerang va deux fois plus loin : aller et retour)"""
+        return self.distance >= self.portee * (2.5 if self.boomerang else 1)
 
     def toucheEnnemi(self, other: Ennemi) -> bool:
         if id(other) in self.touches:

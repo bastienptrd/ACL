@@ -27,7 +27,9 @@ def charger() -> None:
             sons[fichier.removesuffix(".wav")] = pygame.mixer.Sound(os.path.join(config.sons_jeu_path, fichier))
         except pygame.error as erreur:
             print(f"Son ignoré ({fichier}) : {erreur}")
-    sons.update(synthetiser())
+    if not config.packSons or len(sons) < 60:
+        # Sons d'origine : ceux des nouvelles mécaniques sont fabriqués ici (le pack les contient déjà)
+        sons.update({nom: son for nom, son in synthetiser().items() if nom not in sons})
 
 
 # region Sons synthétisés (pas encore de vrai enregistrement pour ceux-là)
@@ -255,6 +257,48 @@ def synthetiser() -> dict:
             precedent = precedent * 0.85 + alea.uniform(-1, 1) * 0.15
             yield precedent * 1.6 * min(1.0, i / (frequence * 0.05)) * min(1.0, (n - i) / (frequence * 0.1))
 
+    def roulade():
+        n = duree(0.32)
+        precedent = 0.0
+        for i in range(n):
+            t = i / n
+            precedent = precedent * 0.7 + alea.uniform(-1, 1) * 0.3  # froissement
+            yield precedent * 1.4 * math.sin(math.pi * t) + math.sin(i / frequence * math.tau * (160 - 80 * t)) * 0.15 * (1 - t)
+
+    def esquive():
+        n = duree(0.5)
+        for i in range(n):
+            t = i / frequence
+            yield math.sin(t * math.tau * (1400 - 900 * t)) * 0.22 * math.exp(-5 * t) + math.sin(t * math.tau * 2100) * 0.08 * math.exp(-12 * t)
+
+    def explosion():
+        n = duree(1.3)
+        precedent = 0.0
+        for i in range(n):
+            t = i / frequence
+            precedent = precedent * 0.92 + alea.uniform(-1, 1) * 0.08
+            yield (precedent * 5 + math.sin(t * math.tau * (70 - 30 * t)) * 0.5) * math.exp(-3.2 * t) * min(1.0, i / 60)
+
+    def zap():
+        n = duree(0.3)
+        for i in range(n):
+            t = i / frequence
+            yield (alea.uniform(-1, 1) * 0.3 + math.sin(t * math.tau * 1900) * 0.2) * (1 if (i // 300) % 2 else 0.4) * (1 - t / 0.3)
+
+    def serie():
+        n = duree(0.4)
+        for i in range(n):
+            t = i / frequence
+            note = 660 if t < 0.1 else 880 if t < 0.2 else 1320
+            yield math.sin(t * math.tau * note) * 0.25 * math.exp(-6 * (t % 0.1 if t < 0.2 else t - 0.2))
+
+    def signal():
+        n = duree(0.35)
+        for i in range(n):
+            t = i / frequence
+            note = 988 if t < 0.12 else 1480
+            yield math.sin(t * math.tau * note) * 0.3 * math.exp(-9 * (t if t < 0.12 else t - 0.12))
+
     def reanimation():
         n = duree(1.2)
         for i in range(n):
@@ -263,7 +307,9 @@ def synthetiser() -> dict:
 
     fabriques = {"Rat": rat, "Goule": goule, "Gardien": gardien, "poing": poing, "uppercut": uppercut, "soin": soin,
                  "charme": charme, "souffle": souffle, "mystere": mystere, "taser": taser, "arbalete": arbalete,
-                 "flamme": flamme, "reanimation": reanimation}
+                 "flamme": flamme, "reanimation": reanimation, "signal": signal,
+                 "roulade": roulade, "esquive": esquive, "serie": serie,
+                 "explosion": explosion, "zap": zap}
     fabriques.update({"flash": flash, "fusee": fusee, "cri": cri, "cle": cle, "verrou": verrou,
                  "Rodeur": rodeur, "Hurleur": hurleur, "Araignee": araignee, "Mimique": mimique,
                  "Fouisseur": fouisseur, "Feu follet": feuFollet, "devoilee": devoilee, "surgi": surgi,
@@ -298,7 +344,8 @@ def __surSignalMonstre(ennemi, signal, **_) -> None:
         jouer("devoilee" if signal == "devoilee" else "surgi", max(0.2, 1 - distance / 8), cote(joueurLocal, ennemi))
 
 
-SONS_POUVOIRS = {"uppercut": "uppercut", "soin": "soin", "charme": "charme", "secondSouffle": "souffle", "instinct": "mystere"}
+SONS_POUVOIRS = {"uppercut": "uppercut", "soin": "soin", "charme": "charme", "secondSouffle": "souffle", "instinct": "mystere",
+                 "marque": "mystere", "disparition": "souffle", "nova": "flamme", "lumiereSacree": "flash"}
 
 
 def __surTir(arme="revolver", **_) -> None:
@@ -306,10 +353,10 @@ def __surTir(arme="revolver", **_) -> None:
         repeter("flamme")
     elif arme in ("taser", "arbalete"):
         jouer(arme)
-    elif arme == "mitraillette":
-        jouer("tir", 0.55)
     else:
-        jouer("tir")
+        famille = next((nom for nom, liste in config.famillesTir.items() if arme in liste), None)
+        nom = f"tir_{famille}" if famille and f"tir_{famille}" in sons else "tir"
+        jouer(nom, 0.6 if famille == "leger" else 1.0)
 
 
 def couperTout() -> None:
@@ -334,6 +381,15 @@ def abonner(bus) -> None:
     bus.abonner(evenements.POUVOIR, lambda pouvoir, **_: jouer(SONS_POUVOIRS.get(pouvoir, "flash")))
     bus.abonner(evenements.MONSTRE_CHARME, lambda **_: jouer("charme"))
     bus.abonner(evenements.JOUEUR_REANIME, lambda **_: jouer("reanimation"))
+    bus.abonner(evenements.ROULADE, lambda joueur=None, **_: jouer("roulade", 0.8 if personnel(joueur) else 0.35))
+    bus.abonner(evenements.EXPLOSION, lambda **_: jouer("explosion", 0.9))
+    bus.abonner(evenements.ULTIME, lambda **_: (jouer("mystere"), jouer("uppercut", 0.7)))
+    bus.abonner(evenements.TELEPORTATION, lambda **_: jouer("esquive", 0.7))
+    bus.abonner(evenements.EBOULEMENT, lambda **_: jouer("seisme", 0.5))
+    bus.abonner(evenements.ARC_ELECTRIQUE, lambda **_: jouer("zap", 0.6))
+    bus.abonner(evenements.SERIE, lambda joueur=None, **_: personnel(joueur) and jouer("serie", 0.7))
+    bus.abonner(evenements.ESQUIVE, lambda joueur=None, **_: jouer("esquive", 0.9 if personnel(joueur) else 0.4))
+    bus.abonner(evenements.SIGNAL_JOUEUR, lambda genre="ici", **_: jouer("signal", 0.9 if genre == "monstre" else 0.6))
     bus.abonner(evenements.FRAGMENT_TROUVE, lambda **_: jouer("mystere"))
     bus.abonner(evenements.RUNE_TROUVEE, lambda **_: jouer("mystere"))
     bus.abonner(evenements.ARME_CHANGEE, lambda joueur=None, **_: personnel(joueur) and jouer("recharge", 0.5))

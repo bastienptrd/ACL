@@ -18,6 +18,7 @@ def donneesParDefaut() -> dict:
             "tailleFenetre": list(config.screenSize),
             "intensiteSecousse": config.intensiteSecousse,
             "derniereAdresse": config.derniereAdresse,
+            "pseudo": config.pseudo,
         },
         "progression": {"difficulte": 0},
         "campagne": {},
@@ -110,6 +111,9 @@ class Sauvegarde:
         config.intensiteSecousse = min(1, max(0, parametres["intensiteSecousse"]))
         config.pleinEcran = parametres["pleinEcran"]
         config.derniereAdresse = parametres["derniereAdresse"][:40]
+        pseudo = parametres.get("pseudo", config.pseudo)
+        if isinstance(pseudo, str) and pseudo.strip():
+            config.pseudo = pseudo.strip()[:config.longueurMaxPseudo]
         taille = parametres["tailleFenetre"]
         if len(taille) == 2 and all(isinstance(t, int) and t >= config.tailleFenetreMin for t in taille):
             config.tailleFenetre = tuple(taille)
@@ -127,6 +131,7 @@ class Sauvegarde:
             "tailleFenetre": list(config.tailleFenetre),
             "intensiteSecousse": config.intensiteSecousse,
             "derniereAdresse": config.derniereAdresse,
+            "pseudo": config.pseudo,
         })
     # endregion
 

@@ -64,8 +64,14 @@ Toutes les touches se changent dans **Paramètres → Commandes**.
 | Lancer un leurre (boîte à musique) | C                 |
 | Pouvoir de la classe               | A                 |
 | Changer d'arme                     | Tab               |
-| Pause                              | Échap             |
-| Plein écran                        | F11               |
+| Roulade d'esquive                  | Espace            |
+| Ultime (quand la jauge est pleine) | X                 |
+| Signaler un endroit à l'équipe     | V                 |
+| Carte (maintenir)                  | M                 |
+
+Multijoueur : le pseudo se tape sur l'écran Multijoueur ; dans le salon, l'hôte choisit le mode avec M (coopération, chacun pour soi, 2 contre 2) et la carte avec haut / bas.
+| Pause | Échap |
+| Plein écran | F11 |
 
 Le but : trouver la clé, puis atteindre la sortie (le puits qui passe du rouge au vert).
 

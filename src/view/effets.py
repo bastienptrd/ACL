@@ -47,6 +47,11 @@ class Effets:
         bus.abonner(evenements.MUR_EFFONDRE, self.__surMurEffondre)
         bus.abonner(evenements.POUVOIR, self.__surPouvoir)
         bus.abonner(evenements.COUP_POING, self.__surCoupPoing)
+        bus.abonner(evenements.ROULADE, self.__surRoulade)
+        bus.abonner(evenements.EXPLOSION, self.__surExplosion)
+        bus.abonner(evenements.ULTIME, self.__surUltime)
+        bus.abonner(evenements.TELEPORTATION, self.__surTeleportation)
+        bus.abonner(evenements.ESQUIVE, self.__surEsquive)
         bus.abonner(evenements.COMBAT_MONSTRES, self.__surCombat)
         bus.abonner(evenements.JOUEUR_REANIME, self.__surReanimation)
         bus.abonner(evenements.MONSTRE_CHARME, self.__surCharme)
@@ -162,8 +167,44 @@ class Effets:
         elif pouvoir == "soin":
             self.__gerbe(position.x, position.y, 50, 2.0, 1.0, 0.025, (140, 255, 160), True, -math.pi / 2, 2.5, 2, -0.5)
             self.__flashs.append([position.x, position.y, config.porteeTrousse, (120, 255, 150), 0.5, 0.5])
-        elif pouvoir in ("secondSouffle", "instinct"):
+        elif pouvoir in ("secondSouffle", "instinct", "marque", "disparition"):
             self.__gerbe(position.x, position.y, 25, 2.5, 0.6, 0.02, couleur, True, frottement=3)
+
+    def __surUltime(self, joueur, classe=None, position=None, **_) -> None:
+        position = joueur.getPosition() if position is None else position
+        couleur = config.classes[joueur.classe]["couleur"]
+        self.__gerbe(position.x, position.y, 70, 4.0, 0.9, 0.035, couleur, True, frottement=3)
+        self.__ondes.append([position.x, position.y, 3.0, 0.0])
+        self.__flashs.append([position.x, position.y, 3.0, couleur, 0.5, 0.5])
+
+    def __surTeleportation(self, joueur=None, depart=None, arrivee=None, **_) -> None:
+        for point in (depart, arrivee):
+            if point is not None:
+                self.__gerbe(point.x, point.y, 24, 2.2, 0.5, 0.025, (140, 210, 255), True, frottement=5)
+
+    def __surExplosion(self, position, rayon=1.0, aspiration=False, **_) -> None:
+        if aspiration:
+            # Trou noir : des étincelles violettes aspirées vers le centre
+            for k in range(40):
+                angle = k * math.tau / 40
+                depart = position + pygame.Vector2(math.cos(angle), math.sin(angle)) * rayon
+                vitesse = (position - depart) * 2.2
+                self.particules.emettre(depart.x, depart.y, vitesse.x, vitesse.y, 0.45, 0.03, (190, 120, 255), True, 0.5, 0)
+            return
+        self.__gerbe(position.x, position.y, int(30 * rayon), 4.5 * rayon, 0.55, 0.05, (255, 170, 60), True, frottement=4)
+        self.__gerbe(position.x, position.y, int(18 * rayon), 2.0 * rayon, 1.1, 0.08, (70, 60, 55), False, frottement=2.5)
+        self.__aberration = max(self.__aberration, 0.8)
+
+    def __surRoulade(self, joueur, position=None, direction=None, **_) -> None:
+        """Nuage de poussière soulevé à l'élan"""
+        position = joueur.getPosition() if position is None else position
+        angle = math.atan2(-direction.y, -direction.x) if direction is not None else None
+        self.__gerbe(position.x, position.y + 0.12, 14, 1.4, 0.5, 0.035, (120, 110, 95), False, angle,
+                     math.pi * 0.9 if angle is not None else math.tau, frottement=5)
+
+    def __surEsquive(self, joueur, **_) -> None:
+        position = joueur.getPosition()
+        self.__gerbe(position.x, position.y, 16, 2.6, 0.35, 0.02, (160, 220, 255), True, frottement=7)
 
     def __surCoupPoing(self, joueur, position, **_) -> None:
         self.__gerbe(position.x, position.y, 8, 2.0, 0.2, 0.02, (255, 230, 200), True, frottement=8)

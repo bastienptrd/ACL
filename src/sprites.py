@@ -7,6 +7,8 @@ import math
 
 import pygame
 
+import config
+
 __cache: dict = {}
 BASE = 32
 
@@ -15,7 +17,22 @@ def __nouvelle() -> pygame.Surface:
     return pygame.Surface((BASE, BASE), pygame.SRCALPHA)
 
 
+def __contour(surface: pygame.Surface, couleur=(12, 10, 14)) -> pygame.Surface:
+    """Contour sombre d'un pixel autour de la silhouette : le style du pack de textures"""
+    masque = pygame.mask.from_surface(surface)
+    resultat = surface.copy()
+    largeur, hauteur = surface.get_size()
+    for x, y in masque.outline():
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < largeur and 0 <= ny < hauteur and not masque.get_at((nx, ny)):
+                resultat.set_at((nx, ny), couleur)
+    return resultat
+
+
 def __agrandir(surface: pygame.Surface) -> pygame.Surface:
+    if config.packTextures:
+        surface = __contour(surface)
     return pygame.transform.scale(surface, (BASE * 2, BASE * 2))
 
 
@@ -242,10 +259,26 @@ def __arme(nom: str) -> pygame.Surface:
         pygame.draw.rect(s, (180, 40, 30), (14, 10, 8, 14), border_radius=3)
         pygame.draw.rect(s, metal, (4, 15, 12, 3))
         pygame.draw.circle(s, (255, 140, 40), (4, 16), 2)
-    else:  # revolver
+    elif nom == "revolver" or nom not in config.armes:
         pygame.draw.rect(s, metal, (7, 14, 14, 3))
         pygame.draw.circle(s, sombre, (19, 16), 3)
         pygame.draw.polygon(s, bois, [(20, 17), (25, 17), (26, 24), (22, 24)])
+    else:
+        # Arsenal étendu : silhouette selon la portée, couleur de l'arme, gemme de la couleur de sa rareté
+        infos = config.armes[nom]
+        couleur = infos["couleur"]
+        corps = [int(c * 0.55) for c in couleur]
+        longueur = max(10, min(24, int(infos["portee"] * 1.6)))
+        debut = 26 - longueur
+        pygame.draw.rect(s, corps, (debut, 13, longueur, 5), border_radius=2)
+        pygame.draw.rect(s, couleur, (debut - 3, 14, 4, 3))
+        pygame.draw.rect(s, sombre, (20, 18, 4, 7), border_radius=1)
+        if infos.get("explosion") or infos.get("aspiration"):
+            pygame.draw.circle(s, couleur, (debut, 15), 4)
+        if infos.get("projectiles", 1) > 1:
+            pygame.draw.rect(s, corps, (debut + 2, 9, longueur - 4, 3))
+        gemme = config.couleursRaretes[infos.get("rarete", 0)]
+        pygame.draw.circle(s, gemme, (16, 15), 2)
     return __agrandir(s)
 
 

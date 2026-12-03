@@ -41,6 +41,10 @@ class Phenomenes:
         self.declencher(nom)
         return nom
 
+    def reporter(self, secondes: float) -> None:
+        """Le prochain phénomène attendra au moins ce temps (répit accordé par le directeur)"""
+        self.__avantProchain = max(self.__avantProchain, float(secondes))
+
     def declencher(self, nom: str) -> None:
         self.__actif = nom
         self.__precedent = nom

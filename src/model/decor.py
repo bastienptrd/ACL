@@ -15,7 +15,7 @@ def nombreMursVoisins(grille, x, y) -> int:
                if not (0 <= x + dx < len(grille) and 0 <= y + dy < len(grille[0])) or estBloquant(grille[x + dx][y + dy]))
 
 
-def genererDecor(grille, graine: int, difficulte: int) -> dict:
+def genererDecor(grille, graine: int, difficulte: int, nombreTorches: int = None) -> dict:
     """
     Place le décor lumineux et les salissures, toujours pareil pour une même graine.
     :return: {"torches": [(caseMur, positionLumiere)], "champignons": [position], "taches": [(case, type, variante)]}
@@ -34,7 +34,7 @@ def genererDecor(grille, graine: int, difficulte: int) -> dict:
     aleatoire.shuffle(emplacements)
     torches = []
     for mur, case, (dx, dy) in emplacements:
-        if len(torches) >= config.nombreTorchesDifficulte[difficulte]:
+        if len(torches) >= (config.nombreTorchesDifficulte[difficulte] if nombreTorches is None else nombreTorches):
             break
         if any(abs(case[0] - autre[0]) + abs(case[1] - autre[1]) < 4 for _, autre, _ in torches):
             continue

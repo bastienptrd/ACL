@@ -1,4 +1,5 @@
 import os
+import socket
 import sys
 import time
 import unittest
@@ -16,6 +17,7 @@ from moteur.evenements import BusEvenements
 from moteur.horloge import Horloge
 from reseau import client as etatsClient
 from reseau.client import Client
+from reseau.connexion import Connexion
 from reseau.hote import Hote, adressesLocales
 from reseau.protocole import VERSION, Lecteur, encoder
 from reseau.synchro import Interpolateur, RelaisEvenements, deserialiser, republier, serialiser
@@ -30,6 +32,60 @@ def attendre(condition, delai=3.0):
             return True
         time.sleep(0.005)
     return False
+
+
+def paireTCP():
+    """Deux sockets TCP reliées en local"""
+    with socket.socket() as serveur:
+        serveur.bind(("127.0.0.1", 0))
+        serveur.listen()
+        a = socket.create_connection(serveur.getsockname())
+        b, _ = serveur.accept()
+    return a, b
+
+
+class TestConnexionLente(unittest.TestCase):
+
+    def test_un_reseau_bloque_ne_fige_pas_le_jeu(self):
+        """L'autre ne lit plus rien (wifi saturé) : envoyer ne bloque pas, les états périmés sont remplacés"""
+        a, b = paireTCP()
+        connexion = Connexion(a)
+        try:
+            gros = "x" * 50_000
+            debut = time.perf_counter()
+            for i in range(600):  # 30 Mo d'états : bien plus que ce que le système peut garder en attente
+                self.assertTrue(connexion.envoyer({"t": "etat", "n": i, "d": gros}))
+            self.assertLess(time.perf_counter() - debut, 1.0)
+            self.assertTrue(connexion.ouverte)
+            # Le lecteur se réveille : il finit par recevoir le dernier état
+            b.setblocking(True)
+            lecteur, recus = Lecteur(), []
+            fin = time.perf_counter() + 10
+            while time.perf_counter() < fin and not any(m["n"] == 599 for m in recus):
+                b.settimeout(3)
+                try:
+                    recus += lecteur.ajouter(b.recv(1 << 20))
+                except socket.timeout:
+                    break
+            self.assertEqual(recus[-1]["n"], 599)
+        finally:
+            connexion.fermer()
+            b.close()
+
+    def test_les_messages_ordinaires_ne_sont_jamais_perdus(self):
+        a, b = paireTCP()
+        connexion = Connexion(a)
+        try:
+            for i in range(50):
+                connexion.envoyer({"t": "evts", "n": i})
+            lecteur, recus = Lecteur(), []
+            b.settimeout(2)
+            while len(recus) < 50:
+                recus += lecteur.ajouter(b.recv(65536))
+            self.assertEqual([m["n"] for m in recus], list(range(50)))
+        finally:
+            connexion.fermer()
+            b.close()
 
 
 class TestProtocole(unittest.TestCase):
@@ -145,6 +201,19 @@ class TestConnexion(AvecDeuxJeux):
 
         self.assertEqual(departs, [{"t": "depart"}])
 
+    def test_un_joueur_muet_en_partie_est_considere_parti(self):
+        """Wifi coupé sans fermeture propre : au bout de delaiSilence sans nouvelles, il est déconnecté"""
+        self.connecter()
+        ancien, config.delaiSilence = config.delaiSilence, 0.2
+        try:
+            self.hote.partieEnCours = True
+            departs = []
+            attendre(lambda: departs.extend(m for _, m in self.hote.mettreAJour() if m["t"] == "depart") or departs)
+            self.assertEqual(departs, [{"t": "depart"}])
+            self.assertEqual(self.client.silence() < 5, True)
+        finally:
+            config.delaiSilence = ancien
+
 
 class TestPartieEnReseau(AvecDeuxJeux):
 
@@ -222,6 +291,22 @@ class TestPartieEnReseau(AvecDeuxJeux):
 
         self.assertEqual(joueurHote.munition_barillet, config.barrilet_capacity - 1)
         self.assertEqual(self.jeuHote.recupJoueurs()[0].munition_barillet, config.barrilet_capacity)
+
+    def test_le_signal_du_client_arrive_chez_tout_le_monde(self):
+        recus = []
+        self.busClient.abonner(evenements.SIGNAL_JOUEUR, lambda joueur, texte, **_: recus.append(joueur))
+        self.jeuClient.gererEvenement(pygame.event.Event(pygame.KEYDOWN, key=config.touches["Signaler"]))
+        self.client.envoyer(self.jeuClient.etatPourHote())
+        attendre(lambda: (self.imageHote() or True) and bool(self.recevoirClient("evts")) and bool(recus))
+
+        self.assertIs(recus[0], self.jeuClient.recupJoueurs()[1])  # J2 a signalé, et tout le monde le voit
+
+    def test_la_roulade_du_client_le_protege_chez_l_hote(self):
+        self.jeuClient.recupJoueur().commencerRoulade(pygame.Vector2(1, 0))
+        self.client.envoyer(self.jeuClient.etatPourHote())
+        joueurHote = self.jeuHote.recupJoueurs()[1]
+        attendre(lambda: (self.imageHote() or True) and joueurHote.enRoulade())
+        self.assertTrue(joueurHote.estInvulnerable())
 
     def test_les_evenements_de_l_hote_sont_rejoues(self):
         recus = []

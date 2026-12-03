@@ -12,6 +12,33 @@ couleurBoutonSurvol = (60, 36, 20)
 couleurBoutonClic = (130, 52, 52)
 
 
+__plaques: dict = {}
+
+
+def plaqueBois(taille: tuple[int, int], etat: str = "normal") -> pygame.Surface:
+    """Plaque de bois cerclée de fer (même style que les boutons du pack de textures), mise en cache"""
+    cle = (taille, etat)
+    if cle in __plaques:
+        return __plaques[cle]
+    echelle = 3
+    l, h = max(8, taille[0] // echelle), max(6, taille[1] // echelle)
+    bois = {"normal": (118, 82, 52), "survol": (146, 104, 66), "enfonce": (92, 62, 40)}[etat]
+    s = pygame.Surface((l, h), pygame.SRCALPHA)
+    rayon = max(2, h // 5)
+    pygame.draw.rect(s, tuple(int(c * 0.55) for c in bois), (0, 0, l, h), border_radius=rayon)
+    pygame.draw.rect(s, bois, (2, 2, l - 4, h - 4), border_radius=rayon)
+    aleatoire = random.Random(l * 7 + h)
+    for y in range(4, h - 4, 4):
+        teinte = tuple(int(c * (0.85 + aleatoire.uniform(-0.05, 0.05))) for c in bois)
+        pygame.draw.line(s, teinte, (4, y), (l - 5, y))
+    pygame.draw.line(s, tuple(min(255, int(c * 1.3)) for c in bois), (rayon, 3), (l - rayon, 3))
+    pygame.draw.rect(s, (60, 58, 64), (0, 0, l, h), 1, border_radius=rayon)
+    for x, y in ((4, 4), (l - 5, 4), (4, h - 5), (l - 5, h - 5)):
+        pygame.draw.circle(s, (150, 150, 160), (x, y), 1)
+    __plaques[cle] = pygame.transform.scale(s, taille)
+    return __plaques[cle]
+
+
 class Bouton:
     def __init__(self, texte, centreRelatif, taille, police, image=None, sonClic=None):
         self.__texte = texte
@@ -68,8 +95,8 @@ class Bouton:
         rayon = 16
 
         if not self.__image:
-            pygame.draw.rect(surface, couleur, rectAff, border_radius=rayon)
-            pygame.draw.rect(surface, couleurTexte, rectAff, width=3, border_radius=rayon)
+            etat = "enfonce" if self.__enfonce else "survol" if survol else "normal"
+            surface.blit(plaqueBois(rectAff.size, etat), rectAff)
 
         if self.__image:
             surface.blit(self.__image, self.__image.get_rect(center=rectAff.center))

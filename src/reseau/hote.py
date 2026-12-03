@@ -87,6 +87,8 @@ class Hote:
                     self.__accueillir(client, message)
                 elif client.index is not None:
                     recus.append((client.index, message))
+            if self.partieEnCours and client.index is not None and client.connexion.silence() > config.delaiSilence:
+                client.connexion.fermer()  # plus aucune nouvelle pendant la partie : wifi coupé
             if not client.connexion.ouverte:
                 with self.__verrou:
                     if client in self.__clients:

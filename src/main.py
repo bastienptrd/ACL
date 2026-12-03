@@ -19,6 +19,8 @@ from view.menuView import MenuView
 from view.histoireView import HistoireView
 from view.salonView import SalonView
 
+
+
 pygame.init()
 
 # Sauvegarde : paramètres, progression, meilleurs temps
@@ -109,7 +111,7 @@ def surChangementScene(ancienne, nouvelle):
     # Les réglages sont sauvegardés en quittant leur écran, la difficulté au lancement d'une partie
     if ancienne in ("preparation", "salonHote", "salonClient"):
         sauverCampagne()
-    if ancienne in ("audio", "commande", "salonClient"):
+    if ancienne in ("audio", "commande", "salonClient", "multijoueur"):
         sauvegarde.memoriserParametres()
         sauvegarde.ecrire()
     if nouvelle == "jeu" and ancienne != "pause":

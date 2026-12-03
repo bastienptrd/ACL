@@ -69,7 +69,8 @@ class SceneJeu(Scene):
         else:
             # Depuis le menu ou un écran de fin : nouvelle partie
             self.__gameController.initialiserVariable(self.__menuController.recupererDifficulte(),
-                                                      classes=[self.__campagne.classe], chapitre=self.__campagne.chapitreJoue())
+                                                      classes=[self.__campagne.classe], chapitre=self.__campagne.chapitreJoue(),
+                                                      carte=self.__campagne.carteJouee())
         self.__horloge.reprendre()
 
     def quitter(self, vers: str) -> None:

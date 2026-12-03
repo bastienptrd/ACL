@@ -55,6 +55,10 @@ class Client:
             self.raison = "La connexion avec l'hôte a été perdue."
         return messages
 
+    def silence(self) -> float:
+        """Secondes sans nouvelles de l'hôte"""
+        return 0.0 if self.__connexion is None else self.__connexion.silence()
+
     def envoyer(self, message: dict) -> bool:
         return self.__connexion is not None and self.__connexion.envoyer(message)
 

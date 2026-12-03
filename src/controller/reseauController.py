@@ -52,7 +52,7 @@ class Session:
 
     def rejoindre(self, adresse: str) -> None:
         self.fermer()
-        self.client = Client(adresse, nom=f"Joueur")
+        self.client = Client(adresse, nom=config.pseudo)
 
     def fermer(self) -> None:
         if self.hote is not None:
@@ -87,10 +87,19 @@ class SceneMultijoueur(Scene):
             return "salonHote"
         if self.__vue.boutonRejoindre.gererEvenement(event):
             return "salonClient"
+        if event.type == pygame.KEYDOWN:
+            # Le pseudo se tape directement sur cet écran
+            if event.key == pygame.K_BACKSPACE:
+                config.pseudo = config.pseudo[:-1]
+            elif event.unicode and (event.unicode.isalnum() or event.unicode in " -_.'") and len(config.pseudo) < config.longueurMaxPseudo:
+                config.pseudo += event.unicode
         return self.nom
 
+    def quitter(self, vers) -> None:
+        config.pseudo = config.pseudo.strip() or "Joueur"
+
     def dessiner(self) -> None:
-        self.__vue.dessinerChoix()
+        self.__vue.dessinerChoix(config.pseudo)
 
 
 class SceneSalonHote(Scene):
@@ -119,6 +128,8 @@ class SceneSalonHote(Scene):
                 campagne.changerChapitre(1 if event.key == pygame.K_DOWN else -1)
             elif event.key == pygame.K_t:
                 campagne.tirAllie = not campagne.tirAllie
+            elif event.key == pygame.K_m:
+                campagne.changerMode()
         if self.__session.hote is not None and self.__vue.boutonLancer.gererEvenement(event):
             return "jeuReseau"
         return self.nom
@@ -137,11 +148,12 @@ class SceneSalonHote(Scene):
     def dessiner(self) -> None:
         hote = self.__session.hote
         campagne = self.__session.campagne
-        joueurs = [f"J1 : vous - {config.classes[campagne.classe]['nom']}"] + (
-            [f"J{c.index + 1} : {config.classes[getattr(c, 'classe', 'survivante')]['nom']}" for c in hote.joueurs()] if hote else [])
+        joueurs = [f"J1 : {config.pseudo} (vous) - {config.classes[campagne.classe]['nom']}"] + (
+            [f"J{c.index + 1} : {c.nom} - {config.classes[getattr(c, 'classe', 'survivante')]['nom']}" for c in hote.joueurs()] if hote else [])
         difficulte = config.nomsDifficulte[self.__session.menuController.recupererDifficulte()]
         reglages = [f"{campagne.nomChoix()}  (flèches haut / bas)", f"Votre classe : {config.classes[campagne.classe]['nom']}  (gauche / droite)",
-                    f"Tir allié : {'OUI - attention aux traîtres' if campagne.tirAllie else 'non'}  (T)"]
+                    f"Tir allié : {'OUI - attention aux traîtres' if campagne.tirAllie else 'non'}  (T)",
+                    f"Mode : {config.nomsModes[campagne.mode]}  (M)" + ("  - sur la carte choisie, ou l'arène" if campagne.mode != "coop" else "")]
         self.__vue.dessinerHote(self.__adresses, hote.port if hote else config.portReseau, joueurs,
                                 self.__session.erreur, difficulte, reglages)
 
@@ -222,6 +234,8 @@ class SceneJeuReseau(Scene):
         self.__session, self.__vue, self.__horloge = session, vue, horloge
         self.__menuOuvert = False
         self.__tempsAvantEnvoi = 0.0
+        self.__tempsAvantPing = 0.0
+        self.__ping: float | None = None
 
     def entrer(self, depuis) -> None:
         session, jeu = self.__session, self.__session.jeu
@@ -237,11 +251,15 @@ class SceneJeuReseau(Scene):
             campagne = session.campagne
             classes = [campagne.classe] + [getattr(client, "classe", "survivante") for client in clients]
             jeu.initialiserVariable(session.menuController.recupererDifficulte(), nombreJoueurs=1 + len(clients), mode=HOTE,
-                                    classes=classes, chapitre=campagne.chapitreJoue(), tirAllie=campagne.tirAllie)
+                                    classes=classes, chapitre=campagne.chapitreJoue(), tirAllie=campagne.tirAllie,
+                                    carte=campagne.carteJouee(), modeJeu=campagne.mode)
+            jeu.definirNoms([config.pseudo] + [client.nom for client in clients])
             debut = jeu.exporterDebut()
             for client in clients:
                 session.hote.envoyer(client.index, dict(debut, index=client.index))
             session.hote.partieEnCours = True
+            for client in clients:
+                client.connexion.dernierMessage = time.monotonic()  # le silence du salon ne compte pas
             session.relais.vider()
         elif session.debutEnAttente is not None:
             debut, session.debutEnAttente = session.debutEnAttente, None
@@ -286,6 +304,8 @@ class SceneJeuReseau(Scene):
                 jeu.recevoirJoueurDistant(index, message)
             elif message["t"] == "depart":
                 jeu.deconnecterJoueur(index)
+            elif message["t"] == "ping":
+                session.hote.envoyer(index, {"t": "pong", "h": message.get("h", 0)})
         resultat = jeu.updateJeu(dt)
         evenementsNotes = session.relais.extraire()
         if evenementsNotes:
@@ -293,7 +313,12 @@ class SceneJeuReseau(Scene):
         if envoyer or resultat in FINS:
             session.hote.diffuser(jeu.exporterEtat())
         if resultat in FINS:
-            session.hote.diffuser({"t": "fin", "resultat": resultat, "stats": jeu.recupStatistiques()})
+            if jeu.modeJeu() != "coop":
+                # PvP : chacun apprend s'il a gagné ou perdu
+                for client in session.hote.joueurs():
+                    session.hote.envoyer(client.index, {"t": "fin", "resultat": jeu.resultatPour(client.index), "stats": jeu.recupStatistiques()})
+            else:
+                session.hote.diffuser({"t": "fin", "resultat": resultat, "stats": jeu.recupStatistiques()})
         return "jeuReseau" if resultat == "jeu" else resultat
 
     def __client(self, dt, envoyer: bool) -> str:
@@ -306,8 +331,15 @@ class SceneJeuReseau(Scene):
             elif message["t"] == "fin":
                 session.menuController.changerLignesFin(lignesFinPartie(message.get("stats", {}), None, False))
                 return message["resultat"]
+            elif message["t"] == "pong":
+                aller = time.perf_counter() - float(message.get("h", 0))
+                if 0 <= aller < 10:
+                    self.__ping = aller if self.__ping is None else self.__ping * 0.7 + aller * 0.3
             elif message["t"] == "fermeture":
                 client.etat, client.raison = etatsClient.PERDU, "L'hôte a fermé la partie."
+        if client.etat == etatsClient.ACCEPTE and client.silence() > config.delaiSilence:
+            client.fermer()
+            client.etat, client.raison = etatsClient.PERDU, "Plus de nouvelles de l'hôte (wifi coupé ou jeu de l'hôte bloqué)."
         if client.etat in (etatsClient.PERDU, etatsClient.ERREUR, etatsClient.REFUSE):
             return "salonClient"
         etat = session.interpolateur.etat()
@@ -316,9 +348,21 @@ class SceneJeuReseau(Scene):
         jeu.updateClient(dt)
         if envoyer:
             client.envoyer(jeu.etatPourHote())
+        self.__tempsAvantPing -= dt
+        if self.__tempsAvantPing <= 0:
+            self.__tempsAvantPing = config.intervallePing
+            client.envoyer({"t": "ping", "h": time.perf_counter()})
         return "jeuReseau"
 
     def dessiner(self) -> None:
         self.__session.jeu.dessiner()
+        session, ecran = self.__session, pygame.display.get_surface()
+        if session.client is not None:
+            self.__vue.dessinerQualiteReseau(ecran, self.__ping, session.client.silence())
+        elif session.hote is not None:
+            # L'hôte voit la connexion du joueur le plus en difficulté
+            silences = [client.connexion.silence() for client in session.hote.joueurs()]
+            if silences:
+                self.__vue.dessinerQualiteReseau(ecran, None if max(silences) > 0.5 else 0.0, max(silences), "Réseau")
         if self.__menuOuvert:
             self.__vue.dessinerMenuPartie(pygame.display.get_surface())

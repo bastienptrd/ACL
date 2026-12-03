@@ -54,6 +54,16 @@ class Player(Character):
         self.leurres = config.leurresDepart
         self.aCle = False
         self.__tempsDepuisReductionOpacite = 0.0
+        # Roulade : temps restant, direction, et délai avant la suivante
+        self.tempsRoulade = 0.0
+        self.directionRoulade = pygame.Vector2()
+        self.rechargeRoulade = 0.0
+        self.esquiveSignalee = False
+        self.tempsProtection = 0.0  # PvP : invulnérable juste après la réapparition
+        self.directionTir = None  # direction des flèches enfoncées à cet instant (None : on tire où regarde la lampe)
+        self.ultime = 0.0  # jauge de l'ultime, de 0 à 100
+        self.tempsUltime = 0.0  # durée restante de l'ultime en cours
+        self.tempsReapparition = 0.0
 
         teinte = None if self.classe == "survivante" else [int(255 - (255 - c) * 0.5) for c in infos["couleur"]]
 
@@ -211,6 +221,42 @@ class Player(Character):
         return self.__essouffle
     # endregion
 
+    # region Roulade
+    def peutRouler(self) -> bool:
+        return (not self.estMort() and self.tempsRoulade <= 0 and self.rechargeRoulade <= 0
+                and (self.ultimeActif("coureur") or (not self.__essouffle and self.endurance >= config.coutRoulade)))
+
+    def commencerRoulade(self, direction: pygame.Vector2) -> bool:
+        if not self.peutRouler():
+            return False
+        direction = pygame.Vector2(direction)
+        if direction.length_squared() == 0:
+            direction = pygame.Vector2(self.directionVue) if self.directionVue.length_squared() else pygame.Vector2(0, 1)
+        self.directionRoulade = direction.normalize()
+        self.tempsRoulade = config.dureeRoulade
+        eclair = self.ultimeActif("coureur")
+        self.rechargeRoulade = config.dureeRoulade + (0.15 if eclair else config.rechargeRoulade)
+        self.endurance -= 0 if eclair else config.coutRoulade
+        self.__tempsDepuisCourse = 0.0  # l'effort retarde la récupération
+        self.esquiveSignalee = False
+        return True
+
+    def enRoulade(self) -> bool:
+        return self.tempsRoulade > 0
+
+    def estInvulnerable(self) -> bool:
+        """Le début du roulé : les coups passent à travers"""
+        return self.tempsRoulade > config.dureeRoulade - config.dureeInvulnerabiliteRoulade or self.tempsProtection > 0
+
+    def vitesseRoulade(self) -> float:
+        return config.vitesseRoulade * (config.bonusRouladeCoureur if self.classe == "coureur" else 1.0)
+
+    def mettreAJourRoulade(self, dt: float) -> None:
+        self.tempsRoulade = max(0.0, self.tempsRoulade - dt)
+        self.tempsProtection = max(0.0, self.tempsProtection - dt)
+        self.rechargeRoulade = max(0.0, self.rechargeRoulade - dt)
+    # endregion
+
     # region Flash
     def peutFlasher(self) -> bool:
         return self.rechargeFlash <= 0 and self.chargeLampe() >= config.coutFlash
@@ -223,7 +269,35 @@ class Player(Character):
         self.rechargeFlash = config.rechargeFlash
         return True
 
+    # region Ultime
+    def nomUltime(self) -> str:
+        return config.ultimes[self.classe]["nom"]
+
+    def gagnerUltime(self, quantite: float) -> None:
+        if not self.estMort() and self.tempsUltime <= 0:
+            self.ultime = min(100.0, self.ultime + quantite)
+
+    def peutUltime(self) -> bool:
+        return self.ultime >= 100 and not self.estMort()
+
+    def lancerUltime(self) -> bool:
+        if not self.peutUltime():
+            return False
+        self.ultime = 0.0
+        self.tempsUltime = config.ultimes[self.classe]["duree"]
+        return True
+
+    def ultimeActif(self, classe: str) -> bool:
+        return self.tempsUltime > 0 and self.classe == classe
+
+    def subirDegats(self, montant: int) -> None:
+        if self.ultimeActif("boxeur"):
+            montant = max(1, round(montant * config.reductionRage))  # la rage fait encaisser
+        super().subirDegats(montant)
+    # endregion
+
     def mettreAJourPouvoirs(self, dt: float) -> None:
+        self.tempsUltime = max(0.0, self.tempsUltime - dt)
         self.rechargeFlash = max(0.0, self.rechargeFlash - dt)
         self.rechargePouvoir = max(0.0, self.rechargePouvoir - dt)
         self.tempsPouvoir = max(0.0, self.tempsPouvoir - dt)
@@ -246,6 +320,16 @@ class Player(Character):
 
     def pouvoirActif(self, nom: str) -> bool:
         return self.tempsPouvoir > 0 and self.pouvoir() == nom
+
+    def estInvisible(self) -> bool:
+        """L'Ombre a disparu : les monstres ne la voient plus (attaquer la fait réapparaître)"""
+        return self.pouvoirActif("disparition")
+
+    def multiplicateurDegats(self) -> float:
+        facteur = config.multiplicateurMarque if self.pouvoirActif("marque") else 1.0
+        if self.ultimeActif("boxeur") and self.estCorpsACorps():
+            facteur *= config.multiplicateurRage
+        return facteur
     # endregion
 
     # region Armes

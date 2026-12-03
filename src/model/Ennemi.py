@@ -194,6 +194,8 @@ class Ennemi(Character):
         :param grille: Obstacle
         :return: Booléen correspondant à la non-présence d'obstacle entre les deux character
         """
+        if getattr(other, "estInvisible", None) and other.estInvisible():
+            return False  # l'Ombre a disparu
         distanceOther = self.getPosition().distance_to(other.getPosition())
         if distanceOther >= self.distanceVue:
             return False  # trop loin : inutile de lancer le rayon

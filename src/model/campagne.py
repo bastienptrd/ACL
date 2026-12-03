@@ -12,6 +12,7 @@ class Campagne:
     def __init__(self) -> None:
         self.classe = "survivante"
         self.chapitre = 0  # chapitre choisi (LIBRE pour une partie libre)
+        self.mode = "coop"  # multijoueur : coop, chacun (chacun pour soi) ou equipes (2 contre 2)
         self.chapitreMax = 0  # dernier chapitre débloqué
         self.tirAllie = config.tirAllieParDefaut
         self.fragments: set[int] = set()
@@ -26,16 +27,26 @@ class Campagne:
         self.classe = ordre[(ordre.index(self.classe) + sens) % len(ordre)] if self.classe in ordre else ordre[0]
 
     def choixPossibles(self) -> list[int]:
-        """Chapitres débloqués, puis la partie libre"""
-        return list(range(self.chapitreMax + 1)) + [LIBRE]
+        """Chapitres débloqués, puis les parties libres : le labyrinthe (LIBRE), puis chaque autre carte (-2, -3...)"""
+        return list(range(self.chapitreMax + 1)) + [LIBRE - k for k in range(len(config.ordreCartes))]
 
     def changerChapitre(self, sens: int) -> None:
         choix = self.choixPossibles()
         index = choix.index(self.chapitre) if self.chapitre in choix else 0
         self.chapitre = choix[(index + sens) % len(choix)]
 
+    def changerMode(self) -> None:
+        self.mode = config.modesJeu[(config.modesJeu.index(self.mode) + 1) % len(config.modesJeu)]
+
     def estHistoire(self) -> bool:
-        return self.chapitre != LIBRE
+        return self.chapitre >= 0
+
+    def carteJouee(self) -> str:
+        """Carte de la partie : le labyrinthe pour l'histoire, sinon la carte libre choisie"""
+        if self.estHistoire():
+            return "labyrinthe"
+        index = LIBRE - self.chapitre
+        return config.ordreCartes[index] if 0 <= index < len(config.ordreCartes) else "labyrinthe"
 
     def chapitreJoue(self) -> int | None:
         """Numéro du chapitre de la partie, ou None en partie libre"""
@@ -43,7 +54,7 @@ class Campagne:
 
     def nomChoix(self) -> str:
         if not self.estHistoire():
-            return "Partie libre"
+            return f"Partie libre : {config.cartes[self.carteJouee()]['titre']}"
         return f"Chapitre {self.chapitre + 1} : {config.chapitres[self.chapitre]['titre']}"
     # endregion
 
@@ -90,7 +101,7 @@ class Campagne:
         maximum = donnees.get("chapitreMax", 0)
         self.chapitreMax = maximum if isinstance(maximum, int) and 0 <= maximum < nombre else 0
         chapitre = donnees.get("chapitre", 0)
-        self.chapitre = chapitre if isinstance(chapitre, int) and (chapitre == LIBRE or 0 <= chapitre <= self.chapitreMax) else 0
+        self.chapitre = chapitre if isinstance(chapitre, int) and chapitre in self.choixPossibles() else 0
         self.tirAllie = donnees.get("tirAllie") is True
         self.fragments = {k for k in donnees.get("fragments", []) if isinstance(k, int) and 0 <= k < len(config.fragments)}
         self.runes = {k for k in donnees.get("runes", []) if isinstance(k, int) and 0 <= k < config.nombreRunes}

@@ -54,7 +54,9 @@ class HistoireView:
         armes = ", ".join(config.armes[nom]["nom"] for nom in infos["armes"])
         statistiques = [f"Vie {infos['vie']}   Vitesse {int(infos['vitesse'] * 100)} %   Endurance {infos['endurance']}",
                         f"Arme : {armes}"]
-        for ligne in statistiques + [""] + infos["description"]:
+        ultime = config.ultimes.get(classe)
+        lignesUltime = [f"Ultime (X) : {ultime['nom']}"] if ultime else []
+        for ligne in statistiques + [""] + infos["description"] + lignesUltime:
             image = petite.render(ligne, True, COULEUR_INFO)
             ecran.blit(image, image.get_rect(midtop=(cadre.centerx, y)))
             y += petite.get_linesize()
@@ -78,7 +80,12 @@ class HistoireView:
         self.boutonClassePrecedente.dessiner(ecran)
         self.boutonClasseSuivante.dessiner(ecran)
         self.__menu.dessinerTexte(campagne.nomChoix(), 0.5, 0.82, 38, COULEUR_TITRE)
-        self.__menu.dessinerTexte(f"Difficulté : {config.nomsDifficulte[difficulte]}", 0.5, 0.865, 26, COULEUR_INFO)
+        if not campagne.estHistoire():
+            description = config.cartes[campagne.carteJouee()]["description"]
+            self.__menu.dessinerTexte(description, 0.5, 0.853, 24, COULEUR_INFO)
+            self.__menu.dessinerTexte(f"Difficulté : {config.nomsDifficulte[difficulte]}", 0.5, 0.883, 22, COULEUR_INFO)
+        else:
+            self.__menu.dessinerTexte(f"Difficulté : {config.nomsDifficulte[difficulte]}", 0.5, 0.865, 26, COULEUR_INFO)
         self.boutonChapitrePrecedent.dessiner(ecran)
         self.boutonChapitreSuivant.dessiner(ecran)
         self.boutonCommencer.dessiner(ecran)

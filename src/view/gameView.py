@@ -1,4 +1,6 @@
 import math
+import os
+import random
 
 import pygame
 
@@ -13,6 +15,9 @@ from model.visibilite import estBloquant, polygoneVisibilite
 from moteur import evenements
 from view.camera import Camera
 from view.eclairage import Eclairage, ajouterLueur, desaturer
+from view.carte import Carte
+from view.hud import Hud
+from view.traces import Traces
 from view.effets import Effets
 from view.postTraitement import PostTraitement
 from view.tuiles import BAS, DROITE, GAUCHE, HAUT, Tuiles
@@ -83,6 +88,19 @@ class GameView:
         self.__tuiles = Tuiles(*self.__images)
         self.__biome = config.chapitres[0]["biome"]
         self.__bulles: dict = {}  # joueur -> [texte, temps restant]
+        self.__signaux: list = []  # [joueur, position, genre, texte, temps restant]
+        self.traces = Traces()
+        self.carte = Carte()
+        self.__hud = Hud()
+        self.carteVisible = False
+        self.__policeChiffres = None
+        self.__policeReapparition = None
+        self.__chiffres: list = []  # dégâts affichés : [position, texte, couleur, temps restant, taille]
+        self.__eclairs: list = []  # arcs électriques : [points, temps restant]
+        self.__banniereUltime = None  # [texte, couleur, temps restant]
+        self.__policeUltime = None
+        self.__eboulements: list = []  # ombres de pierres qui vont tomber : [position, restant, délai]
+        self.__souffles: list = []  # explosions : [position, rayon, temps restant, aspiration]
         self.__fragment = None  # page du journal affichée : [texte, temps restant]
 
         self.__barreOriginale = pygame.image.load(config.barre_vie_images).convert()
@@ -188,6 +206,16 @@ class GameView:
     def recupEffets(self) -> Effets:
         return self.__effets
 
+    def __texturesLieu(self, nom: str | None):
+        """Sol et murs propres à un lieu (fichiers <lieu>_sol.png, <lieu>_mur1.png, <lieu>_mur2.png), ou None"""
+        if not nom or nom == "labyrinthe":
+            return None
+        chemins = [os.path.join(config.maze_path, f"{nom}_{suffixe}.png") for suffixe in ("sol", "mur1", "mur2")]
+        if not all(os.path.isfile(chemin) for chemin in chemins):
+            return None
+        images = [pygame.image.load(chemin).convert_alpha() for chemin in chemins]
+        return images[0], images[1:]
+
     def changerBiome(self, biome: dict) -> None:
         """Décor du chapitre : teinte du sol et des murs, lumière ambiante, couleur des torches"""
         if biome == self.__biome and self.__tuiles is not None:
@@ -201,6 +229,11 @@ class GameView:
             copie.fill(couleur, special_flags=pygame.BLEND_RGB_MULT)
             return copie
         sol, murs = self.__images
+        propres = self.__texturesLieu(biome.get("textures"))
+        if propres is not None:
+            # Le lieu a ses propres tuiles (pack de textures) : elles ont déjà leurs couleurs
+            sol, murs = propres
+            biome = dict(biome, sol=(255, 255, 255), murs=(255, 255, 255))
         self.__tuiles = Tuiles(teinter(sol, biome["sol"]), [teinter(mur, biome["murs"]) for mur in murs])
         self.__tuiles.preparer(self.__tailleRenduCase)
     # endregion
@@ -217,6 +250,17 @@ class GameView:
         bus.abonner(evenements.SIGNAL_MONSTRE, self.__surSignalMonstre)
         bus.abonner(evenements.PHENOMENE, self.__surPhenomene)
         bus.abonner(evenements.BULLE, self.__surBulle)
+        bus.abonner(evenements.SIGNAL_JOUEUR, self.__surSignalJoueur)
+        bus.abonner(evenements.ENNEMI_TOUCHE, lambda **donnees: self.__surCoupMonstre(False, **donnees))
+        bus.abonner(evenements.ENNEMI_MORT, lambda **donnees: self.__surCoupMonstre(True, **donnees))
+        bus.abonner(evenements.JOUEUR_BLESSE, self.__surSangJoueur)
+        bus.abonner(evenements.ESQUIVE, self.__surEsquive)
+        bus.abonner(evenements.EXPLOSION, self.__surExplosion)
+        bus.abonner(evenements.ULTIME, self.__surUltime)
+        bus.abonner(evenements.EBOULEMENT, lambda position=None, delai=1.0, **_: position is not None and self.__eboulements.append([pygame.Vector2(position), delai, delai]))
+        bus.abonner(evenements.ARC_ELECTRIQUE, self.__surArc)
+        bus.abonner(evenements.SERIE, self.__surSerie)
+        bus.abonner(evenements.IMPACT_MUR, lambda position=None, **_: position is not None and self.traces.impact(position))
         bus.abonner(evenements.FRAGMENT_TROUVE, self.__surFragment)
         bus.abonner(evenements.POUVOIR, self.__surPouvoir)
         bus.abonner(evenements.COUP_POING, lambda joueur=None, **_: self.__estLocal(joueur) and self.__camera.secouer(0.12))
@@ -255,6 +299,145 @@ class GameView:
     def __surBulle(self, joueur=None, texte="", **_) -> None:
         if joueur is not None:
             self.__bulles[id(joueur)] = [joueur, texte, 3.5]
+
+    def __surCoupMonstre(self, mort: bool, joueur=None, ennemi=None, degats=None, **_) -> None:
+        """Sang au sol et chiffre de dégâts au-dessus du monstre"""
+        if ennemi is None:
+            return
+        position = ennemi.getPosition()
+        couleur = config.couleursSang.get(ennemi.name, config.couleursSang.get(type(ennemi).__name__, (120, 20, 20)))
+        direction = position - joueur.getPosition() if joueur is not None else None
+        self.traces.sang(position, couleur, 0.3 if mort else 0.16, direction)
+        if degats:
+            local = isinstance(joueur, Player) and self.__estLocal(joueur)
+            if mort:
+                teinte = (255, 90, 60)
+            elif local:
+                teinte = (255, 235, 150)
+            else:
+                teinte = (190, 190, 200)
+            decalage = pygame.Vector2(random.uniform(-0.12, 0.12), -0.25)
+            taille = 1.35 if mort else (1.0 if local else 0.8)
+            self.__chiffres.append([position + decalage, str(int(degats)), teinte, config.dureeChiffresDegats, taille])
+
+    def __surSerie(self, joueur=None, nombre=2, **_) -> None:
+        if joueur is None:
+            return
+        local = self.__estLocal(joueur)
+        texte = "Adrénaline !" if nombre == 2 else f"Série x{nombre} !"
+        self.__chiffres.append([joueur.getPosition() + pygame.Vector2(0, -0.45), texte, (255, 160, 60) if local else (200, 160, 120),
+                                config.dureeChiffresDegats * 1.6, 0.7 + 0.08 * min(nombre, 6) if local else 0.6])
+
+    def __surUltime(self, joueur=None, classe=None, **_) -> None:
+        if joueur is None:
+            return
+        self.__banniereUltime = [config.ultimes[joueur.classe]["nom"].upper(), config.classes[joueur.classe]["couleur"], 1.6]
+        self.__camera.secouer(0.5 if self.__estLocal(joueur) else 0.2)
+
+    def __dessinerUltime(self, etat: dict) -> None:
+        """Zones au sol (aura, sanctuaire) et grande annonce quand un ultime est lancé"""
+        tailleCase = self.__tailleRenduCase[0]
+        temps = pygame.time.get_ticks() / 1000
+        for x, y, rayon, couleur, restant in etat.get("zones", ()):
+            centre = self.convertirCoordNumVersEcran((x, y))
+            pixels = int(rayon * tailleCase)
+            ajouterLueur(self.__screen, centre, pixels, couleur, 0.25 + 0.08 * math.sin(temps * 4))
+            pygame.draw.circle(self.__screen, couleur, centre, pixels, 2)
+            for k in range(6):
+                angle = temps * 0.8 + k * math.tau / 6
+                point = (centre[0] + math.cos(angle) * pixels, centre[1] + math.sin(angle) * pixels)
+                pygame.draw.circle(self.__screen, couleur, point, max(2, pixels // 30))
+        if self.__banniereUltime is None:
+            return
+        texte, couleur, restant = self.__banniereUltime
+        if self.__policeUltime is None:
+            self.__policeUltime = pygame.font.SysFont("dejavusans,arial", 56, bold=True)
+        largeur, hauteur = self.__screen.get_size()
+        age = 1.6 - restant
+        echelle = 1 + 0.4 * max(0.0, 1 - age / 0.15)
+        opacite = min(1.0, restant / 0.4)
+        image = self.__policeUltime.render(texte, True, couleur)
+        ombre = self.__policeUltime.render(texte, True, (10, 6, 8))
+        if abs(echelle - 1) > 0.01:
+            image = pygame.transform.smoothscale_by(image, echelle)
+            ombre = pygame.transform.smoothscale_by(ombre, echelle)
+        image.set_alpha(int(255 * opacite))
+        ombre.set_alpha(int(200 * opacite))
+        centre = (largeur // 2, int(hauteur * 0.3))
+        self.__screen.blit(ombre, ombre.get_rect(center=(centre[0] + 3, centre[1] + 3)))
+        self.__screen.blit(image, image.get_rect(center=centre))
+
+    def __surExplosion(self, position=None, rayon=1.0, aspiration=False, **_) -> None:
+        if position is None:
+            return
+        self.__souffles.append([pygame.Vector2(position), rayon, 0.35, aspiration])
+        if not aspiration:
+            self.traces.brulure(position)
+        local = self.__joueurLocal
+        distance = local.getPosition().distance_to(position) if local is not None else 0
+        self.__camera.secouer(max(0.15, 0.9 - 0.12 * distance))
+
+    def __surArc(self, points=(), **_) -> None:
+        if len(points) > 1:
+            self.__eclairs.append([[pygame.Vector2(p) for p in points], 0.22])
+
+    def __dessinerEclairsEtSouffles(self) -> None:
+        """Arcs électriques en zigzag et boules de feu, par-dessus l'éclairage"""
+        tailleCase = self.__tailleRenduCase[0]
+        for position, restant, delai in self.__eboulements:
+            # L'ombre des pierres grandit : il faut s'écarter avant qu'elle soit pleine
+            centre = self.convertirCoordNumVersEcran(position)
+            progression = 1 - restant / delai
+            rayon = int(config.rayonEboulement * tailleCase)
+            pygame.draw.circle(self.__screen, (255, 80, 60), centre, rayon, 2)
+            ombre = pygame.Surface((2 * rayon, 2 * rayon), pygame.SRCALPHA)
+            pygame.draw.circle(ombre, (0, 0, 0, int(200 * progression)), (rayon, rayon), max(1, int(rayon * progression)))
+            self.__screen.blit(ombre, (centre[0] - rayon, centre[1] - rayon))
+        for points, restant in self.__eclairs:
+            ecran = [pygame.Vector2(self.convertirCoordNumVersEcran(p)) for p in points]
+            for a, b in zip(ecran, ecran[1:]):
+                trace = [a]
+                for k in range(1, 6):
+                    milieu = a.lerp(b, k / 6)
+                    normale = (b - a).rotate(90)
+                    if normale.length_squared():
+                        milieu += normale.normalize() * random.uniform(-tailleCase * 0.06, tailleCase * 0.06)
+                    trace.append(milieu)
+                trace.append(b)
+                pygame.draw.lines(self.__screen, (170, 160, 255), False, trace, 4)
+                pygame.draw.lines(self.__screen, (240, 240, 255), False, trace, 2)
+            for point in ecran:
+                ajouterLueur(self.__screen, point, tailleCase * 0.35, (160, 150, 255), restant * 3)
+        for position, rayon, restant, aspiration in self.__souffles:
+            centre = self.convertirCoordNumVersEcran(position)
+            progression = 1 - restant / 0.35
+            if aspiration:
+                pygame.draw.circle(self.__screen, (10, 0, 20), centre, int(tailleCase * rayon * 0.25 * (1 - progression * 0.5)))
+                ajouterLueur(self.__screen, centre, tailleCase * rayon * (1.2 - progression), (170, 90, 255), 1 - progression)
+            else:
+                ajouterLueur(self.__screen, centre, tailleCase * rayon * (0.5 + progression), (255, 150, 60), 1.4 * (1 - progression))
+                pygame.draw.circle(self.__screen, (255, 230, 170), centre, int(tailleCase * rayon * progression), max(1, int(6 * (1 - progression))))
+
+    def __surEsquive(self, joueur=None, **_) -> None:
+        if joueur is None:
+            return
+        local = self.__estLocal(joueur)
+        self.__chiffres.append([joueur.getPosition() + pygame.Vector2(0, -0.35), "Esquive !",
+                                (140, 220, 255) if local else (170, 190, 210), config.dureeChiffresDegats * 1.4, 0.75 if local else 0.6])
+        if local:
+            self.__camera.secouer(0.15)
+
+    def __surSangJoueur(self, joueur=None, source=None, **_) -> None:
+        if joueur is not None:
+            direction = joueur.getPosition() - source.getPosition() if hasattr(source, "getPosition") else None
+            self.traces.sang(joueur.getPosition(), config.couleurSangJoueur, 0.14, direction)
+
+    def __surSignalJoueur(self, joueur=None, position=None, genre="ici", texte="", **_) -> None:
+        if position is None:
+            return
+        # Un seul signal par joueur : le nouveau remplace l'ancien
+        self.__signaux = [s for s in self.__signaux if s[0] is not joueur or joueur is None]
+        self.__signaux.append([joueur, pygame.Vector2(position), genre, texte, config.dureeSignal])
 
     def __surFragment(self, numero=0, **_) -> None:
         if 0 <= numero < len(config.fragments):
@@ -298,12 +481,20 @@ class GameView:
         self.__tempsFlashEcran = 0.0
         self.__tempsSeisme = 0.0
         self.__bulles = {}
+        self.__signaux = []
+        self.__chiffres = []
+        self.__eclairs = []
+        self.__souffles = []
+        self.__eboulements = []
+        self.traces.vider()
         self.__fragment = None
         self.__position = self.__camera.recupPosition()
 
     def mettreAJour(self, dt: float, cible: pygame.Vector2, mouvement: pygame.Vector2,
-                    polygoneLampe: list = (), intensiteLampe: float = 0.0, objets: list = ()) -> None:
+                    polygoneLampe: list = (), intensiteLampe: float = 0.0, objets: list = (), joueurs: list = ()) -> None:
         """Fait avancer la caméra, les particules et les effets d'écran"""
+        self.traces.mettreAJour(dt, joueurs)
+        self.carte.mettreAJour(dt, self.carteVisible)
         self.__camera.suivre(cible, mouvement, dt)
         self.__position = self.__camera.recupPosition()
         self.__tempsFonduRouge = max(0.0, self.__tempsFonduRouge - dt)
@@ -312,6 +503,26 @@ class GameView:
         self.__effets.emettreFusees(dt, objets)
         self.__tempsFlashEcran = max(0.0, self.__tempsFlashEcran - dt)
         self.__tempsMessage = max(0.0, self.__tempsMessage - dt)
+        for eboulement in self.__eboulements:
+            eboulement[1] -= dt
+        self.__eboulements = [e for e in self.__eboulements if e[1] > 0]
+        if self.__banniereUltime is not None:
+            self.__banniereUltime[2] -= dt
+            if self.__banniereUltime[2] <= 0:
+                self.__banniereUltime = None
+        for eclair in self.__eclairs:
+            eclair[1] -= dt
+        self.__eclairs = [eclair for eclair in self.__eclairs if eclair[1] > 0]
+        for souffle in self.__souffles:
+            souffle[2] -= dt
+        self.__souffles = [souffle for souffle in self.__souffles if souffle[2] > 0]
+        for chiffre in self.__chiffres:
+            chiffre[3] -= dt
+            chiffre[0].y -= dt * 0.45
+        self.__chiffres = [chiffre for chiffre in self.__chiffres if chiffre[3] > 0]
+        for signal in self.__signaux:
+            signal[4] -= dt
+        self.__signaux = [signal for signal in self.__signaux if signal[4] > 0]
         for cle in list(self.__bulles):
             self.__bulles[cle][2] -= dt
             if self.__bulles[cle][2] <= 0:
@@ -357,12 +568,19 @@ class GameView:
         for i in range(debutI, finI):
             for j in range(debutJ, finJ):
                 case = self.__grille[i][j]
+                if case == config.caseObstacle and self.__biome.get("obstacle"):
+                    # Arbre, tombe, pilier, rocher... : un objet posé sur le sol, pas un pan de mur
+                    self.__screen.blit(self.__tuiles.sol(self.__masquesSol[i][j]), self.convertirCoordNumVersEcran((i, j)))
+                    self.__dessinerObstacle(self.__biome["obstacle"], i, j)
+                    continue
                 if estBloquant(case):
                     faceVisible = j + 1 < len(self.__grille[0]) and not estBloquant(self.__grille[i][j + 1])
                     image = self.__tuiles.mur(1 if (i + j) % 4 == 0 else 0, faceVisible)
                 else:
                     image = self.__tuiles.sol(self.__masquesSol[i][j])
                 self.__screen.blit(image, self.convertirCoordNumVersEcran((i, j)))
+                if case > 0:
+                    self.__dessinerSolSpecial(case, i, j)
 
         for tache in self.__decor["taches"]:
             x, y = tache["case"]
@@ -376,6 +594,93 @@ class GameView:
             if self.__surEcran(centre, tailleCase):
                 pygame.draw.ellipse(self.__screen, couleur, (centre[0] - rayon * tailleCase, centre[1] - rayon * tailleCase * 0.3,
                                                              2 * rayon * tailleCase, rayon * tailleCase))
+
+    def __dessinerObstacle(self, genre: str, i: int, j: int) -> None:
+        tailleCase = int(self.__tailleRenduCase[0])
+        variante = (i * 31 + j * 17) % 3
+        cle = ("obstacle", genre, tailleCase, variante)
+        image = self.__cacheSurfaces.get(cle)
+        if image is None:
+            t = tailleCase + 1
+            image = pygame.Surface((t, t), pygame.SRCALPHA)
+            a = random.Random(hash(genre) % 1000 + variante)
+            pygame.draw.ellipse(image, (0, 0, 0, 90), (t * 0.12, t * 0.72, t * 0.76, t * 0.2))  # ombre portée
+            if genre in ("arbre", "arbreMort"):
+                tronc = (70, 50, 35) if genre == "arbre" else (60, 55, 50)
+                pygame.draw.rect(image, tronc, (t * 0.43, t * 0.45, t * 0.14, t * 0.38))
+                if genre == "arbre":
+                    for _ in range(6):
+                        pygame.draw.circle(image, (40 + a.randint(0, 30), 80 + a.randint(0, 40), 35),
+                                           (t * a.uniform(0.3, 0.7), t * a.uniform(0.2, 0.5)), t * a.uniform(0.16, 0.26))
+                else:
+                    for k in range(4):
+                        angle = -math.pi / 2 + a.uniform(-1.1, 1.1)
+                        debut = (t * 0.5, t * 0.5)
+                        pygame.draw.line(image, tronc, debut, (debut[0] + math.cos(angle) * t * 0.35, debut[1] + math.sin(angle) * t * 0.35), max(2, t // 30))
+            elif genre == "tombe":
+                pierre = (120 + a.randint(-15, 15),) * 3
+                pygame.draw.rect(image, pierre, (t * 0.3, t * 0.25, t * 0.4, t * 0.55), border_top_left_radius=int(t * 0.2), border_top_right_radius=int(t * 0.2))
+                pygame.draw.line(image, (70, 70, 75), (t * 0.5, t * 0.35), (t * 0.5, t * 0.6), max(2, t // 40))
+                pygame.draw.line(image, (70, 70, 75), (t * 0.42, t * 0.43), (t * 0.58, t * 0.43), max(2, t // 40))
+            elif genre == "pilier":
+                pygame.draw.rect(image, (190, 175, 160), (t * 0.32, t * 0.15, t * 0.36, t * 0.68))
+                for k in range(3):
+                    pygame.draw.line(image, (150, 135, 120), (t * (0.38 + k * 0.12), t * 0.18), (t * (0.38 + k * 0.12), t * 0.8), max(1, t // 60))
+                pygame.draw.rect(image, (210, 195, 180), (t * 0.26, t * 0.1, t * 0.48, t * 0.08))
+            elif genre == "caisse":
+                pygame.draw.rect(image, (150, 110, 60), (t * 0.22, t * 0.25, t * 0.56, t * 0.55))
+                pygame.draw.rect(image, (100, 70, 40), (t * 0.22, t * 0.25, t * 0.56, t * 0.55), max(2, t // 40))
+                pygame.draw.line(image, (100, 70, 40), (t * 0.22, t * 0.25), (t * 0.78, t * 0.8), max(2, t // 40))
+            elif genre == "debris":
+                for _ in range(5):
+                    x, y = t * a.uniform(0.2, 0.7), t * a.uniform(0.3, 0.7)
+                    pygame.draw.rect(image, (130 + a.randint(-20, 20),) * 3, (x, y, t * a.uniform(0.1, 0.25), t * a.uniform(0.08, 0.18)))
+            else:  # rochers (glacés ou non)
+                couleur = (170, 200, 230) if genre == "rocherGlace" else (110, 100, 90)
+                points = [(t * (0.5 + math.cos(k * math.tau / 7) * a.uniform(0.25, 0.38)),
+                           t * (0.55 + math.sin(k * math.tau / 7) * a.uniform(0.2, 0.3))) for k in range(7)]
+                pygame.draw.polygon(image, couleur, points)
+                pygame.draw.polygon(image, [int(c * 0.7) for c in couleur], points, max(2, t // 50))
+            self.__cacheSurfaces[cle] = image
+        self.__screen.blit(image, self.convertirCoordNumVersEcran((i, j)))
+
+    def __dessinerSolSpecial(self, case: int, i: int, j: int) -> None:
+        """Glace, lave, boue, gaz, téléporteurs : une couche animée par-dessus le sol"""
+        tailleCase = self.__tailleRenduCase[0]
+        temps = pygame.time.get_ticks() / 1000
+        phase = (i * 7 + j * 13) % 10 / 10
+        cle = ("solSpecial", case, int(tailleCase), int((temps * 4 + phase * 10) % 8) if case in (config.caseLave, config.caseGaz) else 0)
+        image = self.__cacheSurfaces.get(cle)
+        if image is None:
+            taille = int(tailleCase) + 1
+            image = pygame.Surface((taille, taille), pygame.SRCALPHA)
+            aleatoire = random.Random(case * 31 + cle[3])
+            if case == config.caseGlace:
+                image.fill((190, 230, 255, 120))
+                for _ in range(4):
+                    x = aleatoire.uniform(0, taille)
+                    pygame.draw.line(image, (240, 250, 255, 150), (x, taille), (x + taille * 0.3, taille * 0.6), max(1, taille // 60))
+            elif case == config.caseLave:
+                image.fill((230, 70, 15, 235))
+                for _ in range(6):
+                    pygame.draw.circle(image, (255, 200 - aleatoire.randint(0, 80), 60, 220),
+                                       (aleatoire.uniform(0, taille), aleatoire.uniform(0, taille)), aleatoire.uniform(taille * 0.05, taille * 0.16))
+            elif case == config.caseBoue:
+                image.fill((70, 52, 28, 190))
+                for _ in range(5):
+                    pygame.draw.circle(image, (95, 75, 45, 200), (aleatoire.uniform(0, taille), aleatoire.uniform(0, taille)),
+                                       aleatoire.uniform(taille * 0.04, taille * 0.1), max(1, taille // 80))
+            elif case == config.caseGaz:
+                for _ in range(7):
+                    pygame.draw.circle(image, (110, 200, 60, 45), (aleatoire.uniform(0, taille), aleatoire.uniform(0, taille)),
+                                       aleatoire.uniform(taille * 0.2, taille * 0.45))
+            elif case == config.caseTeleporteur:
+                centre = (taille // 2, taille // 2)
+                pygame.draw.circle(image, (40, 120, 220, 200), centre, int(taille * 0.38))
+                pygame.draw.circle(image, (150, 220, 255, 255), centre, int(taille * 0.38), max(2, taille // 40))
+                pygame.draw.circle(image, (200, 240, 255, 200), centre, int(taille * 0.2), max(1, taille // 60))
+            self.__cacheSurfaces[cle] = image
+        self.__screen.blit(image, self.convertirCoordNumVersEcran((i, j)))
 
     def __dessinerSortie(self, temps: float) -> None:
         """La sortie : un puits sombre cerclé de pierre (sa lueur verte est ajoutée avec les lumières)"""
@@ -429,6 +734,15 @@ class GameView:
         if isinstance(entite, Bullet):
             image = pygame.transform.scale_by(image, config.zoomBullet)
             image = pygame.transform.rotate(image, -pygame.Vector2(1, 0).angle_to(entite.direction))
+        if isinstance(entite, Player) and entite.estInvisible():
+            # L'Ombre disparue : à peine une silhouette (un peu plus visible pour celui qui la joue)
+            image = image.copy()
+            image.set_alpha(90 if self.__estLocal(entite) else 25)
+        if isinstance(entite, Player) and entite.enRoulade():
+            # Roulade : le personnage fait un tour complet en se tassant
+            progression = 1 - entite.tempsRoulade / config.dureeRoulade
+            sens = -1 if entite.directionRoulade.x > 0 else 1
+            image = pygame.transform.rotozoom(image, sens * 360 * progression, 1 - 0.18 * math.sin(progression * math.pi))
         rect = image.get_rect(center=centre)
         if isinstance(entite, Ennemi) and entite.etat == "preparation":
             rect.x += int(math.sin(entite.tempsPreparation * 90) * 4)  # il tremble avant de crier
@@ -540,6 +854,19 @@ class GameView:
                         x, y = self.convertirCoordNumVersEcran((i, j))
                         self.__eclairage.ajouterRectangle(pygame.Rect(x, y, tailleCase, tailleCase), config.couleurMemoire)
 
+        # Sols lumineux : la lave rougeoie, les téléporteurs et le gaz luisent faiblement
+        if self.__grille:
+            coin = self.convertirCoordEcranVersNum((0, 0))
+            largeur, hauteur = self.__screen.get_size()
+            for i in range(max(0, int(coin.x) - 2), min(len(self.__grille), int(coin.x + largeur / tailleCase) + 3)):
+                for j in range(max(0, int(coin.y) - 2), min(len(self.__grille[0]), int(coin.y + hauteur / tailleCase) + 3)):
+                    case = self.__grille[i][j]
+                    if case in config.lumieresSols:
+                        couleur, rayon, intensite = config.lumieresSols[case]
+                        vacille = 0.85 + 0.15 * math.sin(temps * 3 + i * 1.7 + j)
+                        self.__eclairage.ajouterRadiale(self.convertirCoordNumVersEcran((i + 0.5, j + 0.5)), rayon * tailleCase,
+                                                        couleur, intensite * vacille)
+
         # Lumières fixes : torches qui vacillent, sortie qui pulse
         for lumiere in self.__lumieresStatiques:
             centre = self.convertirCoordNumVersEcran(lumiere["position"])
@@ -630,11 +957,16 @@ class GameView:
         self.__majBarreVie()
         largeur, hauteur = self.__screen.get_size()
         centreEcran = pygame.Vector2(largeur / 2, hauteur / 2)
+        pvp = etat.get("pvp")
         for index, joueur in enumerate(joueurs):
             couleur = config.couleursJoueurs[index % len(config.couleursJoueurs)]
+            if pvp and pvp[0] == "equipes":
+                couleur = config.couleursEquipes[index % 2]
             if joueur.estMort():
                 couleur = (110, 100, 100)
-            texte = self.__police.render(f"J{index + 1}" + (" (à terre)" if joueur.estMort() else ""), True, couleur)
+            noms = etat.get("noms") or []
+            nom = noms[index] if index < len(noms) else f"J{index + 1}"
+            texte = self.__police.render(nom + (" (à terre)" if joueur.estMort() else ""), True, couleur)
             position = pygame.Vector2(self.convertirCoordNumVersEcran(joueur.getPosition()))
             if index == etat.get("indexLocal", 0):
                 continue
@@ -679,6 +1011,13 @@ class GameView:
             if entite.typeItem == TypeItem.CLE:
                 centre = self.convertirCoordNumVersEcran(entite.getPosition())
                 ajouterLueur(self.__screen, centre, tailleCase * 0.3, config.couleurCle, 0.5 + 0.3 * math.sin(temps * 3))
+            elif entite.typeItem == TypeItem.ARME and entite.variante in config.armes:
+                # Les armes rares brillent de la couleur de leur rareté (les légendaires se voient de loin)
+                rarete = config.armes[entite.variante].get("rarete", 0)
+                if rarete >= 1:
+                    centre = self.convertirCoordNumVersEcran(entite.getPosition())
+                    ajouterLueur(self.__screen, centre, tailleCase * (0.18 + 0.08 * rarete), config.couleursRaretes[rarete],
+                                 0.25 + 0.15 * rarete + 0.15 * math.sin(temps * (2 + rarete)))
 
         # Ondes de bruit : on voit jusqu'où on se fait entendre
         for x, y, rayon, force in self.__effets.ondes():
@@ -795,6 +1134,10 @@ class GameView:
         self.__dessinerCoequipiers(etat)
         self.__dessinerReanimations(etat)
         self.__dessinerBulles()
+        self.__dessinerSignaux(etat)
+        self.__dessinerEclairsEtSouffles()
+        self.__dessinerUltime(etat)
+        self.__dessinerChiffres()
 
         # Balles incandescentes
         for entite in listEntite:
@@ -822,78 +1165,6 @@ class GameView:
         self.__imagesBarreVie = image
         self.__police = pygame.font.SysFont(None, max(18, tailleFenetre[1] // 26))
 
-    def dessinerBarreDeVie(self, vie: int, vieMax: int) -> None:
-        """Affiche la barre de vie correspondant à la vie restante"""
-        if vie <= 0:
-            return
-        self.__majBarreVie()
-        largeurEcran, hauteurEcran = self.__screen.get_size()
-        largeur, hauteur = self.__imagesBarreVie.get_size()
-        x = int(largeurEcran - largeur - largeurEcran * config.barreVieMargeRel[0])
-        y = int(hauteurEcran - hauteur - hauteurEcran * config.barreVieMargeRel[1])
-        marge = int(largeur * 8 / 300)
-        decalageY = int(largeur * 10 / 300)
-        xInt, yInt = x + marge, y + decalageY
-        largeurInt, hauteurInt = largeur - marge, hauteur - 2 * decalageY
-        pygame.draw.rect(self.__screen, (60, 20, 20), (xInt, yInt, largeurInt, hauteurInt))
-        ratio = vie / vieMax
-        couleur = (int(200 * (1 - ratio) + 40 * ratio), int(30 + 150 * ratio), 30)
-        pygame.draw.rect(self.__screen, couleur, (xInt, yInt, int(largeurInt * ratio), hauteurInt))
-        self.__screen.blit(self.__imagesBarreVie, (x, y))
-
-    def __icone(self, centre, rayon, couleur, lettre: str, compte: str | None, progression: float = 1.0, actif: bool = True) -> None:
-        """Pastille de pouvoir : touche, nombre restant, et arc de recharge"""
-        pygame.draw.circle(self.__screen, (35, 33, 32), centre, rayon)
-        pygame.draw.circle(self.__screen, couleur if actif else (70, 66, 62), centre, rayon, 2)
-        if progression < 1:
-            zone = pygame.Rect(0, 0, 2 * rayon, 2 * rayon)
-            zone.center = centre
-            pygame.draw.arc(self.__screen, couleur, zone, math.pi / 2, math.pi / 2 + progression * math.tau, 3)
-        texte = self.__police.render(lettre, True, couleur if actif else (110, 105, 100))
-        self.__screen.blit(texte, texte.get_rect(center=centre))
-        if compte is not None:
-            petit = self.__police.render(compte, True, (220, 210, 190))
-            self.__screen.blit(petit, (centre[0] + rayon * 0.6, centre[1] + rayon * 0.3))
-
-    def __dessinerPouvoirs(self, joueur: Player) -> None:
-        """Endurance, pouvoirs (flash, fusées, leurres) et clé"""
-        largeurEcran, hauteurEcran = self.__screen.get_size()
-        rayon = max(14, hauteurEcran // 30)
-        y = hauteurEcran - int(hauteurEcran * 0.03) - rayon - 4
-        x = int(largeurEcran * 0.02) + hauteurEcran // 8 + 110
-
-        # Endurance : fine barre au-dessus des pouvoirs
-        largeurBarre = rayon * 9
-        barre = pygame.Rect(x - rayon, y - rayon - 16, largeurBarre, 6)
-        pygame.draw.rect(self.__screen, (35, 33, 32), barre)
-        remplissage = barre.copy()
-        remplissage.w = int(barre.w * min(1.0, joueur.endurance / max(1.0, joueur.enduranceMax)))
-        pygame.draw.rect(self.__screen, (150, 70, 60) if joueur.estEssouffle() else (190, 190, 150), remplissage)
-
-        def touche(action):
-            return pygame.key.name(config.touches[action]).upper()[:3]
-
-        progressionFlash = 1 - joueur.rechargeFlash / config.rechargeFlash
-        self.__icone((x, y), rayon, (240, 240, 255), touche("Flash"), None, progressionFlash, joueur.peutFlasher())
-        self.__icone((x + rayon * 3, y), rayon, (255, 90, 60), touche("Fusee"), str(joueur.fusees), actif=joueur.fusees > 0)
-        self.__icone((x + rayon * 6, y), rayon, (230, 190, 80), touche("Leurre"), str(joueur.leurres), actif=joueur.leurres > 0)
-
-        # Clé
-        cle = (x + rayon * 9, y)
-        couleur = config.couleurCle if joueur.aCle else (60, 56, 52)
-        pygame.draw.circle(self.__screen, couleur, (cle[0] - rayon * 0.3, cle[1]), rayon * 0.35, 3)
-        pygame.draw.line(self.__screen, couleur, (cle[0], cle[1]), (cle[0] + rayon * 0.7, cle[1]), 3)
-        pygame.draw.line(self.__screen, couleur, (cle[0] + rayon * 0.5, cle[1]), (cle[0] + rayon * 0.5, cle[1] + rayon * 0.3), 2)
-
-        # Pouvoir de classe
-        infos = config.classes[joueur.classe]
-        centre = (x + rayon * 12, y)
-        progression = 1 - joueur.rechargePouvoir / infos["recharge"] if infos["recharge"] else 1
-        if joueur.tempsPouvoir > 0:
-            ajouterLueur(self.__screen, centre, rayon * 2.2, infos["couleur"], 0.6)
-        self.__icone(centre, int(rayon * 1.2), infos["couleur"], touche("Pouvoir"), None, progression, joueur.peutUtiliserPouvoir())
-        nom = self.__police.render(infos["nom"], True, infos["couleur"])
-        self.__screen.blit(nom, nom.get_rect(midbottom=(centre[0], centre[1] - rayon * 1.3)))
 
     def __dessinerMessage(self) -> None:
         """Message au centre bas de l'écran (objectif, conseil), qui s'efface en douceur"""
@@ -902,10 +1173,11 @@ class GameView:
         largeurEcran, hauteurEcran = self.__screen.get_size()
         opacite = min(1.0, self.__tempsMessage / 0.6, (config.dureeMessage - self.__tempsMessage) / 0.25 + 0.01)
         texte = self.__police.render(self.__message, True, (235, 225, 205))
-        fond = pygame.Surface((texte.get_width() + 30, texte.get_height() + 14), pygame.SRCALPHA)
-        fond.fill((0, 0, 0, int(150 * opacite)))
+        fond = pygame.Surface((texte.get_width() + 40, texte.get_height() + 16), pygame.SRCALPHA)
+        fond.fill((14, 12, 16, int(200 * opacite)))
+        pygame.draw.rect(fond, (150, 112, 62, int(255 * opacite)), fond.get_rect(), 2, border_radius=6)
         texte.set_alpha(int(255 * opacite))
-        position = fond.get_rect(center=(largeurEcran // 2, int(hauteurEcran * 0.78)))
+        position = fond.get_rect(center=(largeurEcran // 2, int(hauteurEcran * 0.74)))
         self.__screen.blit(fond, position)
         self.__screen.blit(texte, texte.get_rect(center=position.center))
 
@@ -944,6 +1216,111 @@ class GameView:
             pygame.draw.polygon(self.__screen, (255, 235, 245), [(centre[0] - 6, cadre.bottom), (centre[0] + 6, cadre.bottom), (centre[0], cadre.bottom + 9)])
             self.__screen.blit(image, image.get_rect(center=cadre.center))
 
+    def __dessinerScorePvp(self, etat: dict) -> None:
+        """PvP : le tableau des scores en haut, et le compte à rebours quand on attend de revenir"""
+        pvp = etat.get("pvp")
+        if not pvp:
+            return
+        mode, scores, equipes, reapparition = pvp
+        self.__majBarreVie()
+        largeur, hauteur = self.__screen.get_size()
+        noms = etat.get("noms") or []
+        objectif = config.killsVictoirePvp.get(mode, 0)
+        if mode == "equipes":
+            totaux = [sum(s for i, s in enumerate(scores) if i % 2 == e) for e in (0, 1)]
+            morceaux = [(f"{config.nomsEquipes[e]}  {totaux[e]}", config.couleursEquipes[e]) for e in (0, 1)]
+        else:
+            ordre = sorted(range(len(scores)), key=lambda i: -scores[i])
+            morceaux = [(f"{noms[i] if i < len(noms) else f'J{i + 1}'}  {scores[i]}",
+                         config.couleursJoueurs[i % len(config.couleursJoueurs)]) for i in ordre]
+        images = [self.__police.render(texte, True, couleur) for texte, couleur in morceaux]
+        separateur = self.__police.render("   |   ", True, (150, 140, 130))
+        total = sum(i.get_width() for i in images) + separateur.get_width() * (len(images) - 1)
+        fond = pygame.Surface((total + 40, images[0].get_height() + 34), pygame.SRCALPHA)
+        fond.fill((14, 12, 16, 200))
+        pygame.draw.rect(fond, (150, 112, 62), fond.get_rect(), 2, border_radius=6)
+        x = (largeur - total) // 2
+        self.__screen.blit(fond, (x - 20, 6))
+        for k, image in enumerate(images):
+            if k:
+                self.__screen.blit(separateur, (x, 12))
+                x += separateur.get_width()
+            self.__screen.blit(image, (x, 12))
+            x += image.get_width()
+        legende = self.__police.render(f"{config.nomsModes[mode]} - premier à {objectif}", True, (190, 180, 165))
+        self.__screen.blit(legende, legende.get_rect(midtop=(largeur // 2, 14 + images[0].get_height())))
+        if reapparition > 0:
+            texte = self.__policeTitreReapparition().render(f"Retour dans {math.ceil(reapparition)}...", True, (255, 220, 200))
+            self.__screen.blit(texte, texte.get_rect(center=(largeur // 2, int(hauteur * 0.4))))
+
+    def __policeTitreReapparition(self):
+        if self.__policeReapparition is None:
+            self.__policeReapparition = pygame.font.SysFont(None, 64)
+        return self.__policeReapparition
+
+    def __dessinerChiffres(self) -> None:
+        """Dégâts infligés : le chiffre saute, monte et s'efface"""
+        if not self.__chiffres:
+            return
+        if self.__policeChiffres is None:
+            self.__policeChiffres = pygame.font.SysFont(None, max(22, int(self.__tailleRenduCase[0] * 0.28)), bold=True)
+        for position, texte, couleur, restant, taille in self.__chiffres:
+            age = config.dureeChiffresDegats - restant
+            rebond = 1 + 0.3 * max(0.0, 1 - age / 0.12)  # il « saute » en apparaissant
+            image = self.__policeChiffres.render(texte, True, couleur)
+            contour = self.__policeChiffres.render(texte, True, (15, 8, 8))
+            echelle = taille * rebond
+            if abs(echelle - 1) > 0.05:
+                image = pygame.transform.smoothscale_by(image, echelle)
+                contour = pygame.transform.smoothscale_by(contour, echelle)
+            opacite = int(255 * min(1.0, restant / 0.35))
+            image.set_alpha(opacite)
+            contour.set_alpha(opacite)
+            centre = self.convertirCoordNumVersEcran(position)
+            for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+                self.__screen.blit(contour, contour.get_rect(center=(centre[0] + dx, centre[1] + dy)))
+            self.__screen.blit(image, image.get_rect(center=centre))
+
+    def __dessinerSignaux(self, etat: dict) -> None:
+        """Signaux d'équipe : losange pulsant à l'endroit marqué, flèche au bord de l'écran s'il est loin"""
+        if not self.__signaux:
+            return
+        self.__majBarreVie()
+        joueurs = etat.get("joueurs") or []
+        largeur, hauteur = self.__screen.get_size()
+        centreEcran = pygame.Vector2(largeur / 2, hauteur / 2)
+        tailleCase = self.__tailleRenduCase[0]
+        for joueur, position, genre, texte, restant in self.__signaux:
+            index = next((i for i, autre in enumerate(joueurs) if autre is joueur), 0)
+            couleur = (255, 80, 60) if genre == "monstre" else config.couleursJoueurs[index % len(config.couleursJoueurs)]
+            opacite = min(1.0, restant / 0.5)
+            age = config.dureeSignal - restant
+            point = pygame.Vector2(self.convertirCoordNumVersEcran(position))
+            if 0 <= point.x <= largeur and 0 <= point.y <= hauteur:
+                # Onde qui s'élargit au moment du signal, puis losange qui flotte
+                if age < 0.6:
+                    rayon = int(tailleCase * (0.15 + age * 0.9))
+                    pygame.draw.circle(self.__screen, couleur, point, rayon, max(1, int(3 * (1 - age / 0.6)) + 1))
+                taille = tailleCase * (0.11 + 0.02 * math.sin(age * 8))
+                haut = point - pygame.Vector2(0, tailleCase * (0.32 + 0.04 * math.sin(age * 4)))
+                losange = [haut + pygame.Vector2(0, -taille), haut + pygame.Vector2(taille * 0.7, 0),
+                           haut + pygame.Vector2(0, taille), haut + pygame.Vector2(-taille * 0.7, 0)]
+                ajouterLueur(self.__screen, haut, taille * 2.2, couleur, 0.5 * opacite)
+                pygame.draw.polygon(self.__screen, couleur, losange)
+                pygame.draw.polygon(self.__screen, (20, 15, 20), losange, 2)
+                image = self.__police.render(texte, True, couleur)
+                image.set_alpha(int(255 * opacite))
+                self.__screen.blit(image, image.get_rect(midbottom=(haut.x, haut.y - taille - 2)))
+            else:
+                direction = point - centreEcran
+                echelle = min((largeur / 2 - 40) / max(1e-6, abs(direction.x)), (hauteur / 2 - 40) / max(1e-6, abs(direction.y)))
+                bord = centreEcran + direction * echelle
+                bord.y = min(bord.y, hauteur * 0.76)
+                pointe = direction.normalize() * 12
+                pygame.draw.polygon(self.__screen, couleur, [bord + pointe, bord + pointe.rotate(120), bord + pointe.rotate(-120)])
+                image = self.__police.render(texte, True, couleur)
+                self.__screen.blit(image, image.get_rect(center=bord - pointe * 2.4))
+
     def __dessinerBoss(self, boss) -> None:
         """Barre de vie du Gardien en haut de l'écran"""
         if boss is None:
@@ -953,7 +1330,9 @@ class GameView:
         largeur = int(largeurEcran * 0.5)
         barre = pygame.Rect(0, 0, largeur, 14)
         barre.midtop = (largeurEcran // 2, int(hauteurEcran * 0.17))
-        pygame.draw.rect(self.__screen, (30, 10, 30), barre.inflate(6, 6))
+        cadre = barre.inflate(10, 10)
+        pygame.draw.rect(self.__screen, (14, 12, 16), cadre, border_radius=4)
+        pygame.draw.rect(self.__screen, (150, 112, 62), cadre, 2, border_radius=4)
         remplie = barre.copy()
         remplie.w = int(largeur * boss.health / boss.healthMax)
         pygame.draw.rect(self.__screen, (200, 40, 220) if boss.health > boss.healthMax * 0.25 else (255, 40, 60), remplie)
@@ -1019,46 +1398,6 @@ class GameView:
         barre.w = int(largeur * (1 - progression))
         pygame.draw.rect(self.__screen, [int(c * opacite) for c in couleur], barre)
 
-    def __dessinerMunitions(self, joueur: Player) -> None:
-        """Barillet en bas à gauche : balles chargées, réserve et progression du rechargement"""
-        self.__majBarreVie()
-        largeurEcran, hauteurEcran = self.__screen.get_size()
-        rayon = max(18, hauteurEcran // 16)
-        centre = (int(largeurEcran * 0.02) + rayon + 4, hauteurEcran - int(hauteurEcran * 0.03) - rayon - 4)
-        pygame.draw.circle(self.__screen, (40, 38, 36), centre, rayon)
-        pygame.draw.circle(self.__screen, (110, 100, 90), centre, rayon, 2)
-        arme = joueur.arme()
-        capacite = arme["capacite"]
-        if 0 < capacite <= 8:
-            # Barillet : une alvéole par balle
-            for k in range(capacite):
-                angle = -math.pi / 2 + k * math.tau / capacite
-                point = (centre[0] + math.cos(angle) * rayon * 0.58, centre[1] + math.sin(angle) * rayon * 0.58)
-                if k < joueur.munition_barillet:
-                    pygame.draw.circle(self.__screen, arme["couleur"], point, rayon * 0.22)
-                    pygame.draw.circle(self.__screen, (120, 90, 40), point, rayon * 0.1)
-                else:
-                    pygame.draw.circle(self.__screen, (15, 15, 15), point, rayon * 0.22)
-        elif capacite > 8:
-            # Grand chargeur : une jauge circulaire et le nombre de coups
-            zone = pygame.Rect(0, 0, int(rayon * 1.5), int(rayon * 1.5))
-            zone.center = centre
-            pygame.draw.arc(self.__screen, arme["couleur"], zone, math.pi / 2,
-                            math.pi / 2 + joueur.munition_barillet / capacite * math.tau, max(3, rayon // 5))
-            nombre = self.__police.render(str(joueur.munition_barillet), True, arme["couleur"])
-            self.__screen.blit(nombre, nombre.get_rect(center=centre))
-        else:
-            pygame.draw.circle(self.__screen, arme["couleur"], centre, rayon * 0.45, 3)  # poings
-        nomArme = self.__police.render(arme["nom"], True, (220, 210, 190))
-        self.__screen.blit(nomArme, nomArme.get_rect(midbottom=(centre[0], centre[1] - rayon - 4)))
-        if joueur.enRecharge():
-            zone = pygame.Rect(0, 0, 2 * rayon + 10, 2 * rayon + 10)
-            zone.center = centre
-            pygame.draw.arc(self.__screen, (230, 220, 160), zone, math.pi / 2,
-                            math.pi / 2 + joueur.progressionRecharge() * math.tau, 4)
-        if capacite > 0:
-            texte = self.__police.render(f"x {joueur.munition_total}", True, (200, 190, 170))
-            self.__screen.blit(texte, (centre[0] + rayon + 10, centre[1] - texte.get_height() // 2))
     # endregion
 
     def dessiner(self, listEntite: list[Entite], etat: dict = None,
@@ -1082,6 +1421,11 @@ class GameView:
 
         if dessinerGrille:
             self.dessinerGrille()
+            for entite in listEntite:
+                # Le lance-flammes noircit le sol là où passent les flammes
+                if isinstance(entite, Bullet) and entite.arme == "lanceFlammes" and random.random() < config.chanceBrulure:
+                    self.traces.brulure(entite.getPosition())
+            self.traces.dessiner(self.__screen, self.convertirCoordNumVersEcran, tailleCase)
             self.__dessinerSortie(temps)
         if dessinerEntite:
             self.__effets.particules.dessiner(self.__screen, self.convertirCoordNumVersEcran, tailleCase, emissive=False)
@@ -1097,13 +1441,16 @@ class GameView:
             aberration = max(self.__effets.aberration(), 0.5 + 0.3 * math.sin(temps * 3) if phenomene == "vertige" else 0.0)
             self.__postTraitement.appliquer(self.__screen, player.health / player.healthMax, temps, aberration)
         if dessinerBarreVie:
-            self.dessinerBarreDeVie(player.health, player.healthMax)
-            self.__dessinerMunitions(player)
-            self.__dessinerPouvoirs(player)
+            self.__majBarreVie()
+            self.__hud.dessiner(self.__screen, player, etat)
             self.__dessinerMessage()
             self.__dessinerPhenomene(etat)
             self.__dessinerBoss(etat.get("boss"))
             self.__dessinerFragment()
+            self.__dessinerScorePvp(etat)
+            self.carte.dessiner(self.__screen, self.__grille, etat.get("memoire"), etat.get("tousLesJoueurs") or [player],
+                                etat.get("indexLocal", 0), self.__signaux, self.__positionSortie, etat.get("items", ()),
+                                temps, etat.get("titreCarte", ""))
 
     def changerScreen(self, screen: pygame.Surface) -> None:
         """Nouvelle surface d'affichage (fenêtre redimensionnée, plein écran)"""

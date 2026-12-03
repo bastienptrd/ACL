@@ -23,7 +23,9 @@ EVENEMENTS_RELAYES = (
     evenements.SORTIE_OUVERTE, evenements.BRUIT, evenements.MESSAGE, evenements.JOUEUR_TOMBE,
     evenements.SIGNAL_MONSTRE, evenements.LAMPE_VOLEE, evenements.PHENOMENE, evenements.MUR_EFFONDRE,
     evenements.POUVOIR, evenements.ARME_CHANGEE, evenements.COUP_POING, evenements.BULLE, evenements.MONSTRE_CHARME,
-    evenements.JOUEUR_REANIME, evenements.FRAGMENT_TROUVE, evenements.RUNE_TROUVEE, evenements.COMBAT_MONSTRES,
+    evenements.JOUEUR_REANIME, evenements.FRAGMENT_TROUVE, evenements.RUNE_TROUVEE, evenements.COMBAT_MONSTRES, evenements.SIGNAL_JOUEUR,
+    evenements.ROULADE, evenements.ESQUIVE, evenements.SERIE,
+    evenements.EXPLOSION, evenements.ARC_ELECTRIQUE, evenements.TELEPORTATION, evenements.EBOULEMENT, evenements.ULTIME,
 )
 
 
